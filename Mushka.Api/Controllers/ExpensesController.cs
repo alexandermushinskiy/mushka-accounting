@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 using Mushka.Api.ClientModels.Expense;
 using Mushka.Api.Converters.Expenses;
 using Mushka.Application.Expenses.Commands;
-using Mushka.Application.Expenses.Queries.Describe;
-using Mushka.Application.Expenses.Queries.Search;
+using Mushka.Application.Expenses.Queries.GetExpenseDetails;
+using Mushka.Application.Expenses.Queries.GetExpenses;
 
 namespace Mushka.Api.Controllers;
 
@@ -22,17 +22,17 @@ public class ExpensesController : ControllerBase
         _expenseRequestConverter = expenseRequestConverter;
     }
 
-    [HttpPost("search")]
+    [HttpGet]
     public async Task<IActionResult> Search(CancellationToken cancellationToken)
     {
-        var expenses = await sender.Send(new SearchExpensesQuery(), cancellationToken);
+        var expenses = await sender.Send(new GetExpensesQuery(), cancellationToken);
         return Ok(expenses);
     }
 
-    [HttpGet("{id:guid}/describe")]
+    [HttpGet("{id:guid}/details")]
     public async Task<IActionResult> Describe(Guid id, CancellationToken cancellationToken)
     {
-        var expense = await sender.Send(new DescribeExpenseQuery(id), cancellationToken);
+        var expense = await sender.Send(new GetExpenseDetailsQuery(id), cancellationToken);
         return Ok(expense);
     }
 

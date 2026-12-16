@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
-using Mushka.Api.Filters;
-using Mushka.Domain.Entities;
+using Mushka.Domain.SharedKernel.ValueObjects;
 
 namespace Mushka.Api.ClientModels.Supply;
 
+/// <summary>Cost and TotalCost are not sent: the domain calculates them from the lines.</summary>
 public class SupplyRequestModel
 {
     public Guid SupplierId { get; set; }
@@ -23,8 +23,6 @@ public class SupplyRequestModel
 
     public PaymentMethod? PrepaymentMethod { get; set; }
 
-    public decimal Cost { get; set; }
-
     public PaymentMethod CostMethod { get; set; }
 
     public decimal? DeliveryCost { get; set; }
@@ -32,8 +30,6 @@ public class SupplyRequestModel
     public PaymentMethod? DeliveryCostMethod { get; set; }
 
     public decimal? BankFee { get; set; }
-
-    public decimal TotalCost { get; set; }
 
     public string Notes { get; set; }
 

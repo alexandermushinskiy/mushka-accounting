@@ -3,37 +3,34 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Mediator;
-using Mushka.Domain.Dto;
-using Mushka.Domain.Extensibility.Repositories;
+using Mushka.Domain.Sales.Orders;
 
 namespace Mushka.Application.Analytics.Queries.GetPopularCities;
 
-public sealed class GetPopularCitiesQueryHandler : IQueryHandler<GetPopularCitiesQuery, PopularCitiesReadModel>
+public sealed class GetPopularCitiesQueryHandler : IQueryHandler<GetPopularCitiesQuery, IReadOnlyCollection<PopularCityReadModel>>
 {
     private const int DefaultTopCount = 7;
 
-    private readonly IAnalyticsRepository _analyticsRepository;
+    private readonly IOrderRepository _orderRepository;
 
-    public GetPopularCitiesQueryHandler(IStorage storage)
+    public GetPopularCitiesQueryHandler(IOrderRepository orderRepository)
     {
-        _analyticsRepository = storage.GetRepository<IAnalyticsRepository>();
+        _orderRepository = orderRepository;
     }
 
-    public async ValueTask<PopularCitiesReadModel> Handle(GetPopularCitiesQuery query, CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyCollection<PopularCityReadModel>> Handle(GetPopularCitiesQuery query, CancellationToken cancellationToken)
     {
-        var cities = await _analyticsRepository.GetPopularCities(DefaultTopCount, cancellationToken);
+        var orders = await _orderRepository.GetListAsync(cancellationToken: cancellationToken);
 
-        var readModel = ToReadModel(cities);
-        return readModel;
+        var cities = orders
+            .Where(order => order.DeliveryAddress?.City is not null)
+            .GroupBy(order => order.DeliveryAddress!.City!)
+            .Select(group => new PopularCityReadModel(City: group.Key, Quantity: group.Count()))
+            .OrderByDescending(city => city.Quantity)
+            .ThenBy(city => city.City)
+            .Take(DefaultTopCount)
+            .ToList();
+
+        return cities;
     }
-
-    private static PopularCitiesReadModel ToReadModel(IEnumerable<PopularCity> cities) =>
-        new PopularCitiesReadModel
-        {
-            Data = cities.Select(city => new PopularCityReadModel
-            {
-                City = city.City,
-                Quantity = city.Quantity
-            }).ToList()
-        };
 }

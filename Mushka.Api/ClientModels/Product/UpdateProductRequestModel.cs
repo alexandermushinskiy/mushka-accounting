@@ -1,5 +1,5 @@
-using System;
 using System.ComponentModel.DataAnnotations;
+using Mushka.Domain.Catalog.Products;
 
 namespace Mushka.Api.ClientModels.Product;
 
@@ -8,15 +8,18 @@ public class UpdateProductRequestModel
     [Required]
     public string Name { get; set; }
 
-    [Required]
-    public string VendorCode { get; set; }
-
-    public decimal? RecommendedPrice { get; set; }
+    public string Description { get; set; }
 
     [Required]
-    public Guid CategoryId { get; set; }
+    public string Sku { get; set; }
 
-    public Guid? SizeId { get; set; }
+    public decimal Price { get; set; }
 
-    public bool IsArchival { get; set; }
+    public string Size { get; set; }
+
+    /// <summary>Hosiery only (Socks, KneeHighs, Stockings).</summary>
+    public KnitType? KnitType { get; set; }
+
+    /// <summary>Hosiery only, in centimeters.</summary>
+    public int? Height { get; set; }
 }

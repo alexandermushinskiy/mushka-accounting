@@ -1,56 +1,39 @@
-using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Mushka.Domain.Extensibility.Repositories;
+using Mushka.Domain.Inventory.StockItems;
+using Mushka.Domain.Procurement.Supplies;
+using Mushka.Domain.Procurement.Supplies.Services;
+using Mushka.Domain.SharedKernel.ValueObjects;
 
 namespace Mushka.Application.Providers;
 
+/// <summary>Loads the supplies and the stock level of a SKU; the calculation itself is <see cref="CostPriceCalculator"/>.</summary>
 public sealed class CostPriceProvider : ICostPriceProvider
 {
     private readonly ISupplyRepository _supplyRepository;
-    private readonly IOrderRepository _orderRepository;
+    private readonly IStockItemRepository _stockItemRepository;
 
-    public CostPriceProvider(ISupplyRepository supplyRepository, IOrderRepository orderRepository)
+    public CostPriceProvider(ISupplyRepository supplyRepository, IStockItemRepository stockItemRepository)
     {
         _supplyRepository = supplyRepository;
-        _orderRepository = orderRepository;
+        _stockItemRepository = stockItemRepository;
     }
 
-    public async Task<decimal> CalculateAsync(Guid productId, int productsCount, CancellationToken cancellationToken = default)
+    public async Task<decimal> CalculateAsync(Sku sku, int unitsCount, CancellationToken cancellationToken = default)
     {
-        var soldProductCount = await _orderRepository.GetSoldProductCount(productId, cancellationToken);
-        var allProductSupplies = await _supplyRepository.GetByProductAsync(productId, cancellationToken);
+        var supplies = await _supplyRepository.GetListAsync(
+            supply => supply.Lines.Any(line => line.Sku == sku),
+            cancellationToken);
 
-        var supplyQuantity = 0;
-        var costPricesList = new List<decimal>(productsCount);
+        var lines = supplies
+            .OrderBy(supply => supply.ReceivedDate)
+            .Select(supply => supply.Lines.Single(line => line.Sku == sku))
+            .ToList();
 
-        foreach (var supplyProduct in allProductSupplies.Where(product => product.ProductId == productId))
-        {
-            supplyQuantity = supplyProduct.Quantity + supplyQuantity;
-            var restProductInSupply = supplyQuantity - soldProductCount;
+        var stockItem = await _stockItemRepository.GetBySkuAsync(sku, cancellationToken);
+        var onHand = stockItem?.OnHand ?? Quantity.Zero;
 
-            if (restProductInSupply <= 0)
-            {
-                continue;
-            }
-
-            if (restProductInSupply >= productsCount)
-            {
-                costPricesList.AddRange(Enumerable.Repeat(supplyProduct.CostPrice, productsCount));
-                break;
-            }
-
-            if (restProductInSupply < productsCount)
-            {
-                productsCount = productsCount - restProductInSupply;
-                costPricesList.AddRange(Enumerable.Repeat(supplyProduct.CostPrice, productsCount));
-            }
-        }
-
-        return costPricesList.Count == 0
-            ? 0
-            : Math.Round(costPricesList.Sum() / costPricesList.Count, 2);
+        return CostPriceCalculator.Calculate(lines, onHand, unitsCount).Value;
     }
 }

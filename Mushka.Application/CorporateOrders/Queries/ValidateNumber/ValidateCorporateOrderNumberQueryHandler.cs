@@ -1,31 +1,31 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Mediator;
-using Mushka.Domain.Extensibility.Repositories;
+using Mushka.Domain.Sales.CorporateOrders;
+using Mushka.Domain.Sales.Orders;
 
 namespace Mushka.Application.CorporateOrders.Queries.ValidateNumber;
 
-public sealed class ValidateCorporateOrderNumberQueryHandler
-    : IQueryHandler<ValidateCorporateOrderNumberQuery, ValidateCorporateOrderNumberReadModel>
+public sealed class ValidateCorporateOrderNumberQueryHandler : IQueryHandler<ValidateCorporateOrderNumberQuery, bool>
 {
     private readonly ICorporateOrderRepository _corporateOrderRepository;
 
-    public ValidateCorporateOrderNumberQueryHandler(IStorage storage)
+    public ValidateCorporateOrderNumberQueryHandler(ICorporateOrderRepository corporateOrderRepository)
     {
-        _corporateOrderRepository = storage.GetRepository<ICorporateOrderRepository>();
+        _corporateOrderRepository = corporateOrderRepository;
     }
 
-    public async ValueTask<ValidateCorporateOrderNumberReadModel> Handle(
+    public async ValueTask<bool> Handle(
         ValidateCorporateOrderNumberQuery query,
         CancellationToken cancellationToken)
     {
-        var exists = await _corporateOrderRepository.IsExistAsync(
-            order => order.Number == query.OrderNumber,
-            cancellationToken);
-
-        return new ValidateCorporateOrderNumberReadModel
+        // A blank number can't be a number of an order.
+        if (string.IsNullOrWhiteSpace(query.OrderNumber))
         {
-            IsValid = !exists
-        };
+            return false;
+        }
+
+        var exists = await _corporateOrderRepository.ExistsAsync(new OrderNumber(query.OrderNumber), cancellationToken);
+        return !exists;
     }
 }

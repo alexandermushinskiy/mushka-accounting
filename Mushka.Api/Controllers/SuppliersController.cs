@@ -7,7 +7,7 @@ using Mushka.Api.ClientModels.Supplier;
 using Mushka.Api.Converters.Suppliers;
 using Mushka.Application.Suppliers.Commands;
 using Mushka.Application.Suppliers.Queries.Describe;
-using Mushka.Application.Suppliers.Queries.Search;
+using Mushka.Application.Suppliers.Queries.GetSuppliers;
 
 namespace Mushka.Api.Controllers;
 
@@ -22,17 +22,17 @@ public class SuppliersController : ControllerBase
         _supplierRequestConverter = supplierRequestConverter;
     }
 
-    [HttpPost("search")]
-    public async Task<IActionResult> Search(CancellationToken cancellationToken)
+    [HttpGet]
+    public async Task<IActionResult> Get(CancellationToken cancellationToken)
     {
-        var suppliers = await sender.Send(new SearchSuppliersQuery(), cancellationToken);
+        var suppliers = await sender.Send(new GetSuppliersQuery(), cancellationToken);
         return Ok(suppliers);
     }
 
-    [HttpGet("{id:guid}/describe")]
-    public async Task<IActionResult> Describe(Guid id, CancellationToken cancellationToken)
+    [HttpGet("{id:guid}/details")]
+    public async Task<IActionResult> GetDetails(Guid id, CancellationToken cancellationToken)
     {
-        var supplier = await sender.Send(new DescribeSupplierQuery(id), cancellationToken);
+        var supplier = await sender.Send(new GetSupplierDetailsQuery(id), cancellationToken);
         return Ok(supplier);
     }
 

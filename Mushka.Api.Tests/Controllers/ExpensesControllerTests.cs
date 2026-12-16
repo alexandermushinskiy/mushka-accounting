@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -9,9 +10,10 @@ using Mushka.Api.ClientModels.Expense;
 using Mushka.Api.Controllers;
 using Mushka.Api.Converters.Expenses;
 using Mushka.Application.Expenses.Commands;
-using Mushka.Application.Expenses.Queries.Describe;
-using Mushka.Application.Expenses.Queries.Search;
-using Mushka.Domain.Entities;
+using Mushka.Application.Expenses.Queries.GetExpenseDetails;
+using Mushka.Application.Expenses.Queries.GetExpenses;
+using Mushka.Domain.Finance.Expenses;
+using Mushka.Domain.SharedKernel.ValueObjects;
 using Xunit;
 
 namespace Mushka.Api.Tests.Controllers;
@@ -30,10 +32,11 @@ public class ExpensesControllerTests
     [Fact]
     public async Task Search_SendsQuery_AndReturnsReadModel()
     {
-        var readModel = new SearchExpensesReadModel { Total = 1 };
+        var item = new ExpenseListItemReadModel(Guid.NewGuid(), DateTime.UtcNow, ExpenseCategory.Other, "Ads", 1, null);
+        var readModel = new List<ExpenseListItemReadModel>();
         _sender
-            .Setup(sender => sender.Send(It.IsAny<SearchExpensesQuery>(), It.IsAny<CancellationToken>()))
-            .Returns(new ValueTask<SearchExpensesReadModel>(readModel));
+            .Setup(sender => sender.Send(It.IsAny<GetExpensesQuery>(), It.IsAny<CancellationToken>()))
+            .Returns(new ValueTask<IReadOnlyCollection<ExpenseListItemReadModel>>(readModel));
 
         var result = await _controller.Search(CancellationToken.None);
 
@@ -45,10 +48,10 @@ public class ExpensesControllerTests
     public async Task Describe_SendsQueryWithId_AndReturnsReadModel()
     {
         var id = Guid.NewGuid();
-        var readModel = new DescribeExpenseReadModel();
+        var readModel = new ExpenseDetailsReadModel(Guid.NewGuid(), DateTime.UtcNow, ExpenseCategory.Other, "Ads", 1, PaymentMethod.Cash, null, null);
         _sender
-            .Setup(sender => sender.Send(It.Is<DescribeExpenseQuery>(query => query.Id == id), It.IsAny<CancellationToken>()))
-            .Returns(new ValueTask<DescribeExpenseReadModel>(readModel));
+            .Setup(sender => sender.Send(It.Is<GetExpenseDetailsQuery>(query => query.ExpenseId == id), It.IsAny<CancellationToken>()))
+            .Returns(new ValueTask<ExpenseDetailsReadModel>(readModel));
 
         var result = await _controller.Describe(id, CancellationToken.None);
 

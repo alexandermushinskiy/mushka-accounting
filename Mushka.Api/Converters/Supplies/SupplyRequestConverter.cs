@@ -9,10 +9,10 @@ namespace Mushka.Api.Converters.Supplies;
 public sealed class SupplyRequestConverter : ISupplyRequestConverter
 {
     public CreateSupplyCommand ToCreateCommand(SupplyRequestModel request) =>
-        new CreateSupplyCommand(ToSupply(request), ToProducts(request.Products));
+        new CreateSupplyCommand(ToSupply(request), ToLines(request.Products));
 
     public UpdateSupplyCommand ToUpdateCommand(Guid id, SupplyRequestModel request) =>
-        new UpdateSupplyCommand(id, ToSupply(request), ToProducts(request.Products));
+        new UpdateSupplyCommand(id, ToSupply(request), ToLines(request.Products));
 
     private static SupplyData ToSupply(SupplyRequestModel request) =>
         new SupplyData(
@@ -22,18 +22,16 @@ public sealed class SupplyRequestConverter : ISupplyRequestConverter
             request.Description,
             request.Prepayment,
             request.PrepaymentMethod,
-            request.Cost,
             request.CostMethod,
             request.DeliveryCost,
             request.DeliveryCostMethod,
             request.BankFee,
-            request.TotalCost,
             request.Notes);
 
-    private static IReadOnlyList<SupplyProductData> ToProducts(IEnumerable<SupplyProductRequestModel> products) =>
+    private static IReadOnlyList<SupplyLineData> ToLines(IEnumerable<SupplyProductRequestModel> products) =>
         (products ?? Enumerable.Empty<SupplyProductRequestModel>())
-            .Select(product => new SupplyProductData(
-                product.ProductId,
+            .Select(product => new SupplyLineData(
+                product.Sku,
                 product.Quantity,
                 product.UnitPrice,
                 product.CostPrice))

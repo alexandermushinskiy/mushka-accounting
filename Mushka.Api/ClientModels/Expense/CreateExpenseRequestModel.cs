@@ -1,14 +1,15 @@
 using System;
 using System.ComponentModel.DataAnnotations;
 using Mushka.Api.Filters;
-using Mushka.Domain.Entities;
+using Mushka.Domain.Finance.Expenses;
+using Mushka.Domain.SharedKernel.ValueObjects;
 
 namespace Mushka.Api.ClientModels.Expense;
 
 public class CreateExpenseRequestModel
 {
     [RequireNonDefault]
-    public DateTime CreatedOn { get; set; }
+    public DateTime ExpenseDate { get; set; }
 
     [RequireNonDefault]
     public ExpenseCategory Category { get; set; }
@@ -17,10 +18,10 @@ public class CreateExpenseRequestModel
     public string Purpose { get; set; }
 
     [RequireNonDefault]
-    public decimal Cost { get; set; }
+    public decimal Amount { get; set; }
 
     [RequireNonDefault]
-    public PaymentMethod CostMethod { get; set; }
+    public PaymentMethod PaymentMethod { get; set; }
 
     [Required]
     public string SupplierName { get; set; }

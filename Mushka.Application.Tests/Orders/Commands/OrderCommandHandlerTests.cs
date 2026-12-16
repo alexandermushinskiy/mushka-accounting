@@ -1,121 +1,144 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
+using Mushka.Application.Abstractions;
 using Mushka.Application.Exceptions;
 using Mushka.Application.Orders.Commands;
-using Mushka.Application.Orders.Converters;
-using Mushka.Application.Orders.Providers;
-using Mushka.Domain.Entities;
-using Mushka.Domain.Extensibility.Repositories;
-using Mushka.Domain.Strings;
+using Mushka.Domain.Sales.Orders;
+using Mushka.Domain.Sales.Orders.Events;
+using Mushka.Domain.SharedKernel.Exceptions;
+using Mushka.Domain.SharedKernel.Providers;
+using Mushka.Domain.SharedKernel.ValueObjects;
 using Xunit;
 
 namespace Mushka.Application.Tests.Orders.Commands;
 
 public class OrderCommandHandlerTests
 {
-    private readonly Mock<IStorage> _storage = new Mock<IStorage>();
-    private readonly Mock<IOrderRepository> _orderRepository = new Mock<IOrderRepository>();
-    private readonly Mock<IProductRepository> _productRepository = new Mock<IProductRepository>();
-    private readonly Mock<ICustomerRepository> _customerRepository = new Mock<ICustomerRepository>();
-    private readonly Mock<IOrderCustomerProvider> _customerProvider = new Mock<IOrderCustomerProvider>();
-    private readonly Mock<ICreateOrderConverter> _createConverter = new Mock<ICreateOrderConverter>();
-    private readonly Mock<IUpdateOrderConverter> _updateConverter = new Mock<IUpdateOrderConverter>();
+    private readonly Mock<IUnitOfWork> _unitOfWork;
+    private readonly Mock<IOrderRepository> _orderRepository;
+    private readonly Mock<IGuidProvider> _guidProvider;
     private readonly OrderCommandHandler _handler;
 
     public OrderCommandHandlerTests()
     {
-        _storage.Setup(storage => storage.GetRepository<IOrderRepository>()).Returns(_orderRepository.Object);
-        _storage.Setup(storage => storage.GetRepository<IProductRepository>()).Returns(_productRepository.Object);
-        _storage.Setup(storage => storage.GetRepository<ICustomerRepository>()).Returns(_customerRepository.Object);
-        _storage.Setup(storage => storage.SaveAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        _unitOfWork = new Mock<IUnitOfWork>();
+        _orderRepository = new Mock<IOrderRepository>();
+        _guidProvider = new Mock<IGuidProvider>();
+
+        _unitOfWork
+            .Setup(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
+        _guidProvider.Setup(provider => provider.NewGuid()).Returns(Guid.NewGuid);
         _handler = new OrderCommandHandler(
-            _storage.Object,
-            _customerProvider.Object,
-            _createConverter.Object,
-            _updateConverter.Object);
+            _unitOfWork.Object,
+            _orderRepository.Object,
+            _guidProvider.Object);
     }
 
     [Fact]
-    public async Task Create_WhenCustomerIsRejected_DoesNotChangeStock()
+    public async Task Create_InsertsOrderWithCustomerAndSkuLines_AndSaves()
     {
-        var command = CreateCommand();
-        var order = OrderWith(Guid.NewGuid(), Guid.NewGuid(), 1);
-        _createConverter.Setup(converter => converter.ToOrder(command)).Returns(order);
-        _customerProvider
-            .Setup(provider => provider.GetCustomerForNewOrderAsync(order.Customer, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new BusinessRuleException(ValidationErrors.CustomerPhoneNumberExist));
-
-        var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
-
-        exception.Should().BeOfType<BusinessRuleException>()
-            .Which.ErrorKey.Should().Be(ValidationErrors.CustomerPhoneNumberExist);
-        _productRepository.Verify(repository => repository.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Create_WhenProductIsMissing_ThrowsNotFoundException()
-    {
-        var productId = Guid.NewGuid();
-        var command = CreateCommand();
-        var order = OrderWith(Guid.NewGuid(), productId, 2);
-        _createConverter.Setup(converter => converter.ToOrder(command)).Returns(order);
-        SetupNewCustomer(order, Guid.NewGuid());
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(productId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Product)null);
-
-        var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
-
-        exception.Should().BeOfType<NotFoundException>()
-            .Which.ErrorKey.Should().Be(ValidationErrors.ProductNotFound);
-        _orderRepository.Verify(repository => repository.Add(It.IsAny<Order>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Create_WhenStockIsInsufficient_ThrowsBusinessRuleException()
-    {
-        var productId = Guid.NewGuid();
-        var command = CreateCommand();
-        var order = OrderWith(Guid.NewGuid(), productId, 6);
-        _createConverter.Setup(converter => converter.ToOrder(command)).Returns(order);
-        SetupNewCustomer(order, Guid.NewGuid());
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(productId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Product { Id = productId, Quantity = 5 });
-
-        var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
-
-        exception.Should().BeOfType<BusinessRuleException>()
-            .Which.ErrorKey.Should().Be(ValidationErrors.ProductNotEnoughInStock);
-        _orderRepository.Verify(repository => repository.Add(It.IsAny<Order>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Create_DecreasesStock_SetsCustomerId_AddsOrder_AndSaves()
-    {
-        var productId = Guid.NewGuid();
-        var customerId = Guid.NewGuid();
-        var command = CreateCommand();
-        var order = OrderWith(Guid.NewGuid(), productId, 4);
-        var product = new Product { Id = productId, Quantity = 10 };
-        _createConverter.Setup(converter => converter.ToOrder(command)).Returns(order);
-        SetupNewCustomer(order, customerId);
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(productId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(product);
+        var command = CreateCommand(discount: 10, isWholesale: true);
+        Order inserted = null!;
+        _orderRepository
+            .Setup(repository => repository.InsertAsync(It.IsAny<Order>(), It.IsAny<CancellationToken>()))
+            .Callback<Order, CancellationToken>((order, _) => inserted = order)
+            .Returns(Task.CompletedTask);
 
         await _handler.Handle(command, CancellationToken.None);
 
-        order.CustomerId.Should().Be(customerId);
-        product.Quantity.Should().Be(6);
-        _productRepository.Verify(repository => repository.Update(product), Times.Once);
-        _orderRepository.Verify(repository => repository.Add(order), Times.Once);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Once);
+        inserted.Should().NotBeNull();
+        inserted.Number.Value.Should().Be("O-1");
+        inserted.Customer.Should().Be(new CustomerInfo(new PersonName("Ann", "Smith"), new PhoneNumber("0501234567"), new EmailAddress("ann@example.com")));
+        inserted.Type.Should().Be(OrderType.Wholesale);
+        inserted.PaymentMethod.Should().Be(PaymentMethod.Cash);
+        inserted.Discount.Percent.Should().Be(10);
+        inserted.DeliveryAddress?.Region.Should().Be("Kyivska");
+        inserted.DeliveryAddress?.City.Should().Be("Kyiv");
+        inserted.Lines.Should().ContainSingle()
+            .Which.Should().Match<OrderLine>(line => line.Sku.Value == "SKU-1" && line.Quantity.Value == 2);
+        // 2 x 40 = 80, minus 10% = 72; cost 2 x 15 = 30
+        inserted.Total.Value.Should().Be(72);
+        inserted.Profit.Should().Be(42);
+        inserted.DomainEvents.Should().ContainSingle(e => e is OrderRecorded);
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Create_WhenDiscountIsMissing_UsesNoDiscount_AndRetailType()
+    {
+        var command = CreateCommand(discount: null, isWholesale: false);
+        Order inserted = null!;
+        _orderRepository
+            .Setup(repository => repository.InsertAsync(It.IsAny<Order>(), It.IsAny<CancellationToken>()))
+            .Callback<Order, CancellationToken>((order, _) => inserted = order)
+            .Returns(Task.CompletedTask);
+
+        await _handler.Handle(command, CancellationToken.None);
+
+        inserted.Discount.Percent.Should().Be(0);
+        inserted.Type.Should().Be(OrderType.Retail);
+        inserted.Total.Value.Should().Be(80);
+    }
+
+    [Fact]
+    public async Task Create_WhenOrderHasNoLines_ThrowsBusinessLogicException()
+    {
+        var command = CreateCommand() with { Order = Data() with { Lines = new List<OrderLineData>() } };
+
+        var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
+
+        exception.Should().BeOfType<BusinessLogicException>();
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Create_WhenNumberAlreadyExists_ThrowsBusinessRuleException_AndDoesNotSave()
+    {
+        var command = CreateCommand();
+        _orderRepository
+            .Setup(repository => repository.ExistsAsync(new OrderNumber("o-1"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
+
+        exception.Should().BeOfType<ConflictException>();
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Update_WhenNumberChangesToExistingOne_ThrowsBusinessRuleException()
+    {
+        var order = NewOrder(quantity: 2);
+        var command = UpdateCommand(order.Id) with { Order = Data() with { Number = "o-2" } };
+        SetupOrder(order);
+        _orderRepository
+            .Setup(repository => repository.ExistsAsync(new OrderNumber("o-2"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
+
+        exception.Should().BeOfType<ConflictException>();
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Update_WhenNumberIsUnchanged_DoesNotCheckDuplicates()
+    {
+        var order = NewOrder(quantity: 2);
+        var command = UpdateCommand(order.Id);
+        SetupOrder(order);
+
+        await _handler.Handle(command, CancellationToken.None);
+
+        _orderRepository.Verify(
+            repository => repository.ExistsAsync(It.IsAny<OrderNumber>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]
@@ -124,294 +147,125 @@ public class OrderCommandHandlerTests
         var command = UpdateCommand(Guid.NewGuid());
         _orderRepository
             .Setup(repository => repository.GetByIdAsync(command.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Order)null);
+            .ReturnsAsync(() => null);
 
         var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
 
-        exception.Should().BeOfType<NotFoundException>()
-            .Which.ErrorKey.Should().Be(ValidationErrors.OrderNotFound);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Never);
+        exception.Should().BeOfType<EntityNotFoundException>();
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task Update_WhenProductIsMissing_ThrowsNotFoundException()
+    public async Task Update_ChangedQuantities_RaisesOrderRevised_AndSaves()
     {
-        var productId = Guid.NewGuid();
-        var command = UpdateCommand(Guid.NewGuid());
-        var stored = OrderWith(command.Id, productId, 1);
-        var updated = OrderWith(command.Id, productId, 2);
-        _orderRepository
-            .Setup(repository => repository.GetByIdAsync(command.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(stored);
-        _updateConverter.Setup(converter => converter.ToOrder(command)).Returns(updated);
-        SetupExistingCustomer(stored.CustomerId, updated, stored.CustomerId);
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(productId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Product)null);
-
-        var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
-
-        exception.Should().BeOfType<NotFoundException>()
-            .Which.ErrorKey.Should().Be(ValidationErrors.ProductNotFound);
-        _orderRepository.Verify(repository => repository.Update(It.IsAny<Order>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Update_WhenQuantityChanges_AdjustsStockByDifference()
-    {
-        var orderId = Guid.NewGuid();
-        var productId = Guid.NewGuid();
-        var command = UpdateCommand(orderId);
-        var product = new Product { Id = productId, Quantity = 20 };
-        var stored = OrderWith(orderId, productId, 10);
-        var updated = OrderWith(orderId, productId, 4);
-        _orderRepository
-            .Setup(repository => repository.GetByIdAsync(orderId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(stored);
-        _updateConverter.Setup(converter => converter.ToOrder(command)).Returns(updated);
-        SetupExistingCustomer(stored.CustomerId, updated, stored.CustomerId);
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(productId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(product);
+        var order = NewOrder(quantity: 2);
+        var command = UpdateCommand(order.Id, quantity: 5);
+        SetupOrder(order);
+        order.ClearDomainEvents();
 
         await _handler.Handle(command, CancellationToken.None);
 
-        product.Quantity.Should().Be(26);
-        _productRepository.Verify(repository => repository.Update(product), Times.Once);
-        _orderRepository.Verify(repository => repository.Update(updated), Times.Once);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Once);
+        order.Lines.Should().ContainSingle().Which.Quantity.Value.Should().Be(5);
+        order.DomainEvents.Should().ContainSingle(e => e is OrderRevised);
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task Update_WhenQuantityIsUnchanged_DoesNotUpdateProduct()
+    public async Task Update_WhenOnlyPriceChanges_DoesNotRaiseOrderRevised()
     {
-        var orderId = Guid.NewGuid();
-        var productId = Guid.NewGuid();
-        var command = UpdateCommand(orderId);
-        var product = new Product { Id = productId, Quantity = 10 };
-        var stored = OrderWith(orderId, productId, 2);
-        var updated = OrderWith(orderId, productId, 2);
-        _orderRepository
-            .Setup(repository => repository.GetByIdAsync(orderId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(stored);
-        _updateConverter.Setup(converter => converter.ToOrder(command)).Returns(updated);
-        SetupExistingCustomer(stored.CustomerId, updated, stored.CustomerId);
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(productId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(product);
+        var order = NewOrder(quantity: 2);
+        var command = UpdateCommand(order.Id, quantity: 2, unitPrice: 99);
+        SetupOrder(order);
+        order.ClearDomainEvents();
 
         await _handler.Handle(command, CancellationToken.None);
 
-        product.Quantity.Should().Be(10);
-        _productRepository.Verify(repository => repository.Update(It.IsAny<Product>()), Times.Never);
-        _orderRepository.Verify(repository => repository.Update(updated), Times.Once);
+        order.DomainEvents.Should().BeEmpty();
+        order.Total.Value.Should().Be(198);
     }
 
     [Fact]
-    public async Task Update_WhenProductsAreReplaced_ReturnsRemovedStockAndTakesNewStock()
+    public async Task Update_ReplacesCustomerDetails()
     {
-        var orderId = Guid.NewGuid();
-        var removedProductId = Guid.NewGuid();
-        var addedProductId = Guid.NewGuid();
-        var command = UpdateCommand(orderId);
-        var removedProduct = new Product { Id = removedProductId, Quantity = 22 };
-        var addedProduct = new Product { Id = addedProductId, Quantity = 33 };
-        var stored = OrderWith(orderId, removedProductId, 7);
-        var updated = OrderWith(orderId, addedProductId, 5);
-        _orderRepository
-            .Setup(repository => repository.GetByIdAsync(orderId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(stored);
-        _updateConverter.Setup(converter => converter.ToOrder(command)).Returns(updated);
-        SetupExistingCustomer(stored.CustomerId, updated, stored.CustomerId);
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(addedProductId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(addedProduct);
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(removedProductId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(removedProduct);
+        var order = NewOrder(quantity: 2);
+        var command = UpdateCommand(order.Id, quantity: 2) with
+        {
+            Order = Data() with { Customer = new OrderCustomerData("Bob", "Brown", "0507654321", null) }
+        };
+        SetupOrder(order);
 
         await _handler.Handle(command, CancellationToken.None);
 
-        addedProduct.Quantity.Should().Be(28);
-        removedProduct.Quantity.Should().Be(29);
-        _orderRepository.Verify(repository => repository.Update(updated), Times.Once);
-    }
-
-    [Fact]
-    public async Task Update_WhenCustomerChangesAndOldCustomerHasNoOrders_DeletesOldCustomer()
-    {
-        var orderId = Guid.NewGuid();
-        var oldCustomerId = Guid.NewGuid();
-        var newCustomerId = Guid.NewGuid();
-        var command = UpdateCommand(orderId);
-        var stored = OrderWith(orderId, Guid.NewGuid(), 1, oldCustomerId);
-        stored.Products = new List<OrderProduct>();
-        var updated = OrderWith(orderId, Guid.NewGuid(), 0, newCustomerId);
-        updated.Products = new List<OrderProduct>();
-        var oldCustomer = new Customer { Id = oldCustomerId, Orders = new List<Order>() };
-        _orderRepository
-            .Setup(repository => repository.GetByIdAsync(orderId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(stored);
-        _updateConverter.Setup(converter => converter.ToOrder(command)).Returns(updated);
-        SetupExistingCustomer(oldCustomerId, updated, newCustomerId);
-        _customerRepository
-            .Setup(repository => repository.GetByIdAsync(oldCustomerId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(oldCustomer);
-
-        await _handler.Handle(command, CancellationToken.None);
-
-        _customerRepository.Verify(repository => repository.Delete(oldCustomer), Times.Once);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
-    }
-
-    [Fact]
-    public async Task Update_WhenCustomerStaysTheSame_DoesNotDeleteCustomer()
-    {
-        var orderId = Guid.NewGuid();
-        var customerId = Guid.NewGuid();
-        var command = UpdateCommand(orderId);
-        var stored = OrderWith(orderId, Guid.NewGuid(), 1, customerId);
-        stored.Products = new List<OrderProduct>();
-        var updated = OrderWith(orderId, Guid.NewGuid(), 0, customerId);
-        updated.Products = new List<OrderProduct>();
-        _orderRepository
-            .Setup(repository => repository.GetByIdAsync(orderId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(stored);
-        _updateConverter.Setup(converter => converter.ToOrder(command)).Returns(updated);
-        SetupExistingCustomer(customerId, updated, customerId);
-
-        await _handler.Handle(command, CancellationToken.None);
-
-        _customerRepository.Verify(repository => repository.Delete(It.IsAny<Customer>()), Times.Never);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Once);
+        order.Customer.Should().Be(new CustomerInfo(new PersonName("Bob", "Brown"), new PhoneNumber("0507654321")));
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task Delete_WhenOrderIsMissing_ThrowsNotFoundException()
     {
-        var command = new DeleteOrderCommand(Guid.NewGuid());
+        var id = Guid.NewGuid();
         _orderRepository
-            .Setup(repository => repository.GetByIdAsync(command.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Order)null);
+            .Setup(repository => repository.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => null);
 
-        var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
+        var exception = await Record.ExceptionAsync(() => _handler.Handle(new DeleteOrderCommand(id), CancellationToken.None).AsTask());
 
-        exception.Should().BeOfType<NotFoundException>()
-            .Which.ErrorKey.Should().Be(ValidationErrors.OrderNotFound);
-        _orderRepository.Verify(repository => repository.Delete(It.IsAny<Order>()), Times.Never);
+        exception.Should().BeOfType<EntityNotFoundException>();
     }
 
     [Fact]
-    public async Task Delete_WhenProductIsMissing_ThrowsNotFoundException()
+    public async Task Delete_RaisesOrderDeleted_RemovesOrder_AndSaves()
     {
-        var productId = Guid.NewGuid();
-        var order = OrderWith(Guid.NewGuid(), productId, 2);
-        var command = new DeleteOrderCommand(order.Id);
-        _orderRepository
-            .Setup(repository => repository.GetByIdAsync(order.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(order);
-        _customerRepository
-            .Setup(repository => repository.GetOrdersCountAsync(order.CustomerId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(2);
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(productId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Product)null);
+        var order = NewOrder(quantity: 2);
+        SetupOrder(order);
+        order.ClearDomainEvents();
 
-        var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
+        await _handler.Handle(new DeleteOrderCommand(order.Id), CancellationToken.None);
 
-        exception.Should().BeOfType<NotFoundException>()
-            .Which.ErrorKey.Should().Be(ValidationErrors.ProductNotFound);
-        _orderRepository.Verify(repository => repository.Delete(It.IsAny<Order>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Delete_RestoresStock_DeletesSoleCustomer_AndDeletesOrder()
-    {
-        var productId = Guid.NewGuid();
-        var product = new Product { Id = productId, Quantity = 3 };
-        var customer = new Customer { Id = Guid.NewGuid(), Phone = "123" };
-        var order = OrderWith(Guid.NewGuid(), productId, 2);
-        order.Customer = customer;
-        order.CustomerId = customer.Id;
-        var command = new DeleteOrderCommand(order.Id);
-        _orderRepository
-            .Setup(repository => repository.GetByIdAsync(order.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(order);
-        _customerRepository
-            .Setup(repository => repository.GetByPhoneAsync(customer.Phone, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(customer);
-        _customerRepository
-            .Setup(repository => repository.GetOrdersCountAsync(customer.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(1);
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(productId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(product);
-
-        await _handler.Handle(command, CancellationToken.None);
-
-        product.Quantity.Should().Be(5);
-        _customerRepository.Verify(repository => repository.Delete(customer), Times.Once);
+        order.DomainEvents.OfType<OrderDeleted>().Should().ContainSingle();
         _orderRepository.Verify(repository => repository.Delete(order), Times.Once);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    [Fact]
-    public async Task Delete_WhenCustomerHasOtherOrders_KeepsCustomer()
-    {
-        var order = OrderWith(Guid.NewGuid(), Guid.NewGuid(), 1);
-        order.Products = new List<OrderProduct>();
-        var command = new DeleteOrderCommand(order.Id);
+    private void SetupOrder(Order order) =>
         _orderRepository
             .Setup(repository => repository.GetByIdAsync(order.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(order);
-        _customerRepository
-            .Setup(repository => repository.GetOrdersCountAsync(order.CustomerId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(2);
 
-        await _handler.Handle(command, CancellationToken.None);
+    private static CustomerInfo NewCustomer() =>
+        new CustomerInfo(new PersonName("Ann", "Smith"), new PhoneNumber("0501234567"), new EmailAddress("ann@example.com"));
 
-        _customerRepository.Verify(repository => repository.Delete(It.IsAny<Customer>()), Times.Never);
-        _orderRepository.Verify(repository => repository.Delete(order), Times.Once);
-    }
+    private static Order NewOrder(int quantity) =>
+        new Order(
+            Guid.NewGuid(),
+            new OrderNumber("O-1"),
+            NewCustomer(),
+            OrderType.Retail,
+            new DateTime(2024, 3, 1),
+            PaymentMethod.Cash,
+            new List<OrderLine> { new OrderLine(new Sku("SKU-1"), new Quantity(quantity), new Money(40), new Money(15)) });
 
-    private void SetupNewCustomer(Order order, Guid customerId)
-    {
-        _customerProvider
-            .Setup(provider => provider.GetCustomerForNewOrderAsync(order.Customer, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Customer { Id = customerId });
-    }
+    private static OrderData Data(int? discount = null, bool isWholesale = false, int quantity = 2, decimal unitPrice = 40) =>
+        new OrderData(
+            "o-1",
+            new DateTime(2024, 3, 1),
+            PaymentMethod.Cash,
+            discount,
+            "Kyivska",
+            "Kyiv",
+            isWholesale,
+            "note",
+            new OrderCustomerData("Ann", "Smith", "0501234567", "ann@example.com"),
+            new List<OrderLineData> { new OrderLineData("sku-1", quantity, unitPrice, 15) });
 
-    private void SetupExistingCustomer(Guid storedCustomerId, Order order, Guid resolvedCustomerId)
-    {
-        _customerProvider
-            .Setup(provider => provider.GetCustomerForExistingOrderAsync(storedCustomerId, order.Customer, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Customer { Id = resolvedCustomerId });
-    }
+    private static CreateOrderCommand CreateCommand(int? discount = null, bool isWholesale = false) =>
+        new CreateOrderCommand(Data(discount, isWholesale));
 
-    private static CreateOrderCommand CreateCommand() =>
-        new CreateOrderCommand(OrderData(), CustomerData(), new List<OrderProductData>());
-
-    private static UpdateOrderCommand UpdateCommand(Guid id) =>
-        new UpdateOrderCommand(id, OrderData(), CustomerData(), new List<OrderProductData>());
-
-    private static OrderData OrderData() =>
-        new OrderData("O-1", new DateTime(2024, 3, 1), 100, PaymentMethod.Cash, null, 20, "Kyivska", "Kyiv", false, null);
-
-    private static OrderCustomerData CustomerData() =>
-        new OrderCustomerData(null, "Ann", "Smith", "123", null);
-
-    private static Order OrderWith(Guid orderId, Guid productId, int quantity, Guid? customerId = null)
-    {
-        var resolvedCustomerId = customerId ?? Guid.NewGuid();
-        return new Order
-        {
-            Id = orderId,
-            CustomerId = resolvedCustomerId,
-            Customer = new Customer { Id = resolvedCustomerId, Phone = "123", FirstName = "Ann", LastName = "Smith" },
-            Products = new List<OrderProduct>
-            {
-                new OrderProduct { OrderId = orderId, ProductId = productId, Quantity = quantity }
-            }
-        };
-    }
+    private static UpdateOrderCommand UpdateCommand(Guid id, int quantity = 2, decimal unitPrice = 40) =>
+        new UpdateOrderCommand(id, Data(quantity: quantity, unitPrice: unitPrice));
 }
+
+
+
+
+

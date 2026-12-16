@@ -9,32 +9,33 @@ namespace Mushka.Api.Converters.Exhibitions;
 public sealed class ExhibitionRequestConverter : IExhibitionRequestConverter
 {
     public CreateExhibitionCommand ToCreateCommand(ExhibitionRequestModel request) =>
-        new CreateExhibitionCommand(ToExhibition(request), ToProducts(request.Products));
+        new CreateExhibitionCommand(ToDetails(request));
 
     public UpdateExhibitionCommand ToUpdateCommand(Guid id, ExhibitionRequestModel request) =>
-        new UpdateExhibitionCommand(id, ToExhibition(request), ToProducts(request.Products));
+        new UpdateExhibitionCommand(id, ToDetails(request));
 
-    private static ExhibitionData ToExhibition(ExhibitionRequestModel request) =>
-        new ExhibitionData(
+    private static ExhibitionDetails ToDetails(ExhibitionRequestModel request) =>
+        new ExhibitionDetails(
             request.Name,
             request.FromDate,
             request.ToDate,
             request.City,
-            request.ParticipationCost,
-            request.ParticipationCostMethod,
-            request.AccommodationCost,
-            request.AccommodationCostMethod,
-            request.FareCost,
-            request.FareCostMethod,
+            ToPayment(request.ParticipationCost),
+            ToPayment(request.AccommodationCost),
+            ToPayment(request.FareCost),
             request.Profit,
-            request.Notes);
+            request.Notes,
+            ToLines(request.Lines));
 
-    private static IReadOnlyList<ExhibitionProductData> ToProducts(IEnumerable<ExhibitionProductRequestModel> products) =>
-        (products ?? Enumerable.Empty<ExhibitionProductRequestModel>())
-            .Select(product => new ExhibitionProductData(
-                product.ProductId,
-                product.Quantity,
-                product.UnitPrice,
-                product.CostPrice))
+    private static PaymentData ToPayment(PaymentRequestModel payment) =>
+        payment == null ? null : new PaymentData(payment.Amount, payment.Method);
+
+    private static IReadOnlyList<ExhibitionLineData> ToLines(IEnumerable<ExhibitionLineRequestModel> lines) =>
+        (lines ?? Enumerable.Empty<ExhibitionLineRequestModel>())
+            .Select(line => new ExhibitionLineData(
+                line.Sku,
+                line.Quantity,
+                line.UnitPrice,
+                line.CostPrice))
             .ToList();
 }

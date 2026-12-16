@@ -2,59 +2,19 @@ using System;
 
 namespace Mushka.Api.ClientModels.Order;
 
-public class SearchOrdersRequestModel
+public class GetOrderRequestModel
 {
-    public SearchOrdersQueryRequestModel Query { get; set; }
-
-    public SearchOrdersNavigationRequestModel Navigation { get; set; }
+    public string CustomerName { get; set; }
+    public DateTime? OrderDateFrom { get; set; }
+    public DateTime? OrderDateTo { get; set; }
+    public string SortBy { get; set; }
+    public SortDirection SortDirection { get; set; } = SortDirection.Desc;
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 20;
 }
 
-public class SearchOrdersQueryRequestModel
+public enum SortDirection
 {
-    public SearchOrdersCustomerRequestModel Customer { get; set; }
-
-    public SearchOrdersOrderRequestModel Order { get; set; }
-}
-
-public class SearchOrdersCustomerRequestModel
-{
-    public SearchOrdersLikeRequestModel Name { get; set; }
-}
-
-public class SearchOrdersOrderRequestModel
-{
-    public SearchOrdersBetweenRequestModel OrderDate { get; set; }
-}
-
-public class SearchOrdersLikeRequestModel
-{
-    public string Like { get; set; }
-}
-
-public class SearchOrdersBetweenRequestModel
-{
-    public DateTime? From { get; set; }
-
-    public DateTime? To { get; set; }
-}
-
-public class SearchOrdersNavigationRequestModel
-{
-    public SearchOrdersSortRequestModel Sort { get; set; }
-
-    public SearchOrdersPageRequestModel Page { get; set; }
-}
-
-public class SearchOrdersSortRequestModel
-{
-    public string Key { get; set; }
-
-    public string Order { get; set; }
-}
-
-public class SearchOrdersPageRequestModel
-{
-    public int Size { get; set; }
-
-    public int From { get; set; }
+    Asc,
+    Desc
 }

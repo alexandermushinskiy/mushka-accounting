@@ -8,32 +8,37 @@ namespace Mushka.Api.Converters.Suppliers;
 
 public sealed class SupplierRequestConverter : ISupplierRequestConverter
 {
-    public CreateSupplierCommand ToCreateCommand(CreateSupplierRequestModel request) =>
-        new CreateSupplierCommand(
-            ToSupplier(request.Supplier),
-            ToContactPersons(request.ContactPersons),
-            ToPaymentCards(request.PaymentCards));
+    public CreateSupplierCommand ToCreateCommand(CreateSupplierRequestModel request)
+    {
+        var supplierData = ToSupplier(request.Supplier, request.ContactPersons, request.PaymentCards);
+        return new CreateSupplierCommand(supplierData);
+    }
 
-    public UpdateSupplierCommand ToUpdateCommand(Guid id, UpdateSupplierRequestModel request) =>
-        new UpdateSupplierCommand(
-            id,
-            ToSupplier(request.Supplier),
-            ToContactPersons(request.ContactPersons),
-            ToPaymentCards(request.PaymentCards));
+    public UpdateSupplierCommand ToUpdateCommand(Guid id, UpdateSupplierRequestModel request)
+    {
+        var supplierData = ToSupplier(request.Supplier, request.ContactPersons, request.PaymentCards);
+        return new UpdateSupplierCommand(id, supplierData);
+    }
 
-    private static SupplierData ToSupplier(SupplierRequestModel supplier) =>
-        new SupplierData(
-            supplier.Name,
-            supplier.Address,
-            supplier.Email,
-            supplier.WebSite,
-            supplier.Service,
-            supplier.Notes);
+    private static SupplierData ToSupplier(
+        SupplierRequestModel supplierRequest,
+        IEnumerable<ContactPersonRequestModel> contactPersonsRequest,
+        IEnumerable<PaymentCardRequestModel> paymentCardsRequest)
+    {
+        return new SupplierData(
+            supplierRequest.Name,
+            supplierRequest.Address,
+            supplierRequest.Email,
+            supplierRequest.WebSite,
+            supplierRequest.Service,
+            supplierRequest.Notes,
+            ToContactPersons(contactPersonsRequest),
+            ToPaymentCards(paymentCardsRequest));
+    }
 
     private static IReadOnlyList<ContactPersonData> ToContactPersons(IEnumerable<ContactPersonRequestModel> contactPersons) =>
         (contactPersons ?? Enumerable.Empty<ContactPersonRequestModel>())
             .Select(contactPerson => new ContactPersonData(
-                contactPerson.Id,
                 contactPerson.Name,
                 contactPerson.Email,
                 contactPerson.Phones))
@@ -41,9 +46,7 @@ public sealed class SupplierRequestConverter : ISupplierRequestConverter
 
     private static IReadOnlyList<PaymentCardData> ToPaymentCards(IEnumerable<PaymentCardRequestModel> paymentCards) =>
         (paymentCards ?? Enumerable.Empty<PaymentCardRequestModel>())
-            .Select(paymentCard => new PaymentCardData(
-                paymentCard.Id,
-                paymentCard.Number,
+            .Select(paymentCard => new PaymentCardData(paymentCard.Number,
                 paymentCard.Owner))
             .ToList();
 }

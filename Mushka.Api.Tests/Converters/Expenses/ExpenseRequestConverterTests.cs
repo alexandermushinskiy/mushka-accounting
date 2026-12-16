@@ -2,7 +2,8 @@ using System;
 using FluentAssertions;
 using Mushka.Api.ClientModels.Expense;
 using Mushka.Api.Converters.Expenses;
-using Mushka.Domain.Entities;
+using Mushka.Domain.Finance.Expenses;
+using Mushka.Domain.SharedKernel.ValueObjects;
 using Xunit;
 
 namespace Mushka.Api.Tests.Converters.Expenses;
@@ -17,11 +18,11 @@ public class ExpenseRequestConverterTests
     {
         var request = new CreateExpenseRequestModel
         {
-            CreatedOn = _createdOn,
+            ExpenseDate = _createdOn,
             Category = ExpenseCategory.Photography,
             Purpose = "Shoot",
-            Cost = 200m,
-            CostMethod = PaymentMethod.Cash,
+            Amount = 200m,
+            PaymentMethod = PaymentMethod.Cash,
             SupplierName = "Studio",
             Notes = "outdoor"
         };
@@ -30,11 +31,11 @@ public class ExpenseRequestConverterTests
 
         command.Expense.Should().BeEquivalentTo(new
         {
-            CreatedOn = _createdOn,
+            ExpenseDate = _createdOn,
             Category = ExpenseCategory.Photography,
             Purpose = "Shoot",
-            Cost = 200m,
-            CostMethod = PaymentMethod.Cash,
+            Amount = 200m,
+            PaymentMethod = PaymentMethod.Cash,
             SupplierName = "Studio",
             Notes = "outdoor"
         });
@@ -46,11 +47,11 @@ public class ExpenseRequestConverterTests
         var id = Guid.NewGuid();
         var request = new UpdateExpenseRequestModel
         {
-            CreatedOn = _createdOn,
+            ExpenseDate = _createdOn,
             Category = ExpenseCategory.Other,
             Purpose = "Misc",
-            Cost = 5m,
-            CostMethod = PaymentMethod.LiqPay,
+            Amount = 5m,
+            PaymentMethod = PaymentMethod.LiqPay,
             SupplierName = "Shop",
             Notes = null
         };
@@ -59,8 +60,8 @@ public class ExpenseRequestConverterTests
 
         command.Id.Should().Be(id);
         command.Expense.Purpose.Should().Be("Misc");
-        command.Expense.CreatedOn.Should().Be(_createdOn);
-        command.Expense.CostMethod.Should().Be(PaymentMethod.LiqPay);
+        command.Expense.ExpenseDate.Should().Be(_createdOn);
+        command.Expense.PaymentMethod.Should().Be(PaymentMethod.LiqPay);
         command.Expense.Notes.Should().BeNull();
     }
 }

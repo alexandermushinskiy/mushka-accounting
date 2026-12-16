@@ -6,9 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 using Mushka.Api.ClientModels.Exhibition;
 using Mushka.Api.Converters.Exhibitions;
 using Mushka.Application.Exhibitions.Commands;
-using Mushka.Application.Exhibitions.Queries.Describe;
-using Mushka.Application.Exhibitions.Queries.GetDefaultProducts;
-using Mushka.Application.Exhibitions.Queries.Search;
+using Mushka.Application.Exhibitions.Queries.GetExhibitionDetails;
+using Mushka.Application.Exhibitions.Queries.GetExhibitions;
 
 namespace Mushka.Api.Controllers;
 
@@ -23,25 +22,18 @@ public class ExhibitionsController : ControllerBase
         _exhibitionRequestConverter = exhibitionRequestConverter;
     }
 
-    [HttpPost("search")]
-    public async Task<IActionResult> Search(CancellationToken cancellationToken)
+    [HttpGet]
+    public async Task<IActionResult> Get(CancellationToken cancellationToken)
     {
-        var exhibitions = await sender.Send(new SearchExhibitionsQuery(), cancellationToken);
+        var exhibitions = await sender.Send(new GetExhibitionsQuery(), cancellationToken);
         return Ok(exhibitions);
     }
 
-    [HttpGet("{id:guid}/describe")]
+    [HttpGet("{id:guid}/details")]
     public async Task<IActionResult> Describe(Guid id, CancellationToken cancellationToken)
     {
-        var exhibition = await sender.Send(new DescribeExhibitionQuery(id), cancellationToken);
+        var exhibition = await sender.Send(new GetExhibitionDetailsQuery(id), cancellationToken);
         return Ok(exhibition);
-    }
-
-    [HttpGet("default-products")]
-    public async Task<IActionResult> GetDefaultProducts(CancellationToken cancellationToken)
-    {
-        var products = await sender.Send(new GetDefaultExhibitionProductsQuery(), cancellationToken);
-        return Ok(products);
     }
 
     [HttpPost]

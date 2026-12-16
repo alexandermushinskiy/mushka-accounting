@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Mushka.DataMigration</RootNamespace>
+    <!-- Raw SQL here only ever uses table names from constant lists in the code -->
+    <NoWarn>$(NoWarn);EF1002</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.14" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Existing (legacy) schema: Mushka.Legacy.Infrastructure.DataAccess.Database.MushkaDbContext -->
+    <ProjectReference Include="..\Legacy\Mushka.Legacy.Infrastructure.DataAccess\Mushka.Legacy.Infrastructure.DataAccess.csproj" />
+    <!-- New schema: Mushka.Infrastructure.Database.MushkaDbContext -->
+    <ProjectReference Include="..\Mushka.Infrastructure\Mushka.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,29 +1,35 @@
 using System;
-using Mushka.Domain.Entities;
+using System.Collections.Generic;
+using Mushka.Domain.SharedKernel.ValueObjects;
 
 namespace Mushka.Application.Orders.Commands;
 
+/// <summary>
+/// Everything the user enters about the order: the order itself, its customer and its lines.
+/// The total and the profit are not here: the order calculates them from its lines and the discount.
+/// </summary>
 public sealed record OrderData(
     string Number,
     DateTime OrderDate,
-    decimal Cost,
-    PaymentMethod CostMethod,
+    PaymentMethod PaymentMethod,
     int? Discount,
-    decimal Profit,
     string Region,
     string City,
     bool IsWholesale,
-    string Notes);
+    string Notes,
+    OrderCustomerData Customer,
+    IReadOnlyList<OrderLineData> Lines);
 
 public sealed record OrderCustomerData(
-    Guid? Id,
     string FirstName,
     string LastName,
     string Phone,
-    string Email);
+    string? Email);
 
-public sealed record OrderProductData(
-    Guid ProductId,
+/// <summary>A line of the order: the goods are identified by SKU.</summary>
+public sealed record OrderLineData(
+    string Sku,
     int Quantity,
     decimal UnitPrice,
     decimal CostPrice);
+

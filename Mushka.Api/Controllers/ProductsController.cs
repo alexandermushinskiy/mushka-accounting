@@ -1,16 +1,16 @@
-using System;
-using System.Threading;
-using System.Threading.Tasks;
 using Mediator;
 using Microsoft.AspNetCore.Mvc;
 using Mushka.Api.ClientModels.Product;
 using Mushka.Api.Converters.Products;
 using Mushka.Application.Products.Commands;
-using Mushka.Application.Products.Queries.Describe;
-using Mushka.Application.Products.Queries.GetByCategory;
+using Mushka.Application.Products.Queries.GetProductDetails;
 using Mushka.Application.Products.Queries.GetCostPrice;
 using Mushka.Application.Products.Queries.GetSizes;
-using Mushka.Application.Products.Queries.Select;
+using Mushka.Application.Products.Queries.SelectProduct;
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Mushka.Application.Products.Queries.GetProducts;
 
 namespace Mushka.Api.Controllers;
 
@@ -25,6 +25,20 @@ public class ProductsController : ControllerBase
         _productRequestConverter = productRequestConverter;
     }
 
+    [HttpGet]
+    public async Task<IActionResult> Get(CancellationToken cancellationToken)
+    {
+        var product = await sender.Send(new GetProductsQuery(), cancellationToken);
+        return Ok(product);
+    }
+
+    [HttpGet("{id:guid}/details")]
+    public async Task<IActionResult> GetDetails(Guid id, CancellationToken cancellationToken)
+    {
+        var product = await sender.Send(new GetProductDetailsQuery(id), cancellationToken);
+        return Ok(product);
+    }
+
     [HttpGet("select")]
     public async Task<IActionResult> Select(bool inStock, CancellationToken cancellationToken)
     {
@@ -32,25 +46,19 @@ public class ProductsController : ControllerBase
         return Ok(products);
     }
 
-    [HttpGet("~/api/v1/categories/{categoryId:guid}/products")]
-    public async Task<IActionResult> GetByCategoryId(Guid categoryId, CancellationToken cancellationToken)
+    /// <summary>Cost price by variant SKU (SKUs are unique across all products).</summary>
+    [HttpGet("variants/{sku}/costprice")]
+    public async Task<IActionResult> GetCostPrice(string sku, int productsCount = 1, CancellationToken cancellationToken = default)
     {
-        var products = await sender.Send(new GetProductsByCategoryQuery(categoryId), cancellationToken);
-        return Ok(products);
-    }
-
-    [HttpGet("{id:guid}")]
-    public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken)
-    {
-        var product = await sender.Send(new DescribeProductQuery(id), cancellationToken);
-        return Ok(product);
-    }
-
-    [HttpGet("{id:guid}/costprice")]
-    public async Task<IActionResult> GetCostPrice(Guid id, int productsCount = 1, CancellationToken cancellationToken = default)
-    {
-        var costPrice = await sender.Send(new GetProductCostPriceQuery(id, productsCount), cancellationToken);
+        var costPrice = await sender.Send(new GetProductCostPriceQuery(sku, productsCount), cancellationToken);
         return Ok(costPrice);
+    }
+
+    [HttpGet("sizes")]
+    public async Task<IActionResult> GetSizes(CancellationToken cancellationToken)
+    {
+        var sizes = await sender.Send(new GetProductSizesQuery(), cancellationToken);
+        return Ok(sizes);
     }
 
     [HttpPost]
@@ -67,17 +75,17 @@ public class ProductsController : ControllerBase
         return Ok();
     }
 
-    [HttpDelete("{id:guid}")]
-    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    [HttpPost("{id:guid}/variants/{sku}/archive")]
+    public async Task<IActionResult> Archive(Guid id, string sku, CancellationToken cancellationToken)
     {
-        await sender.Send(new DeleteProductCommand(id), cancellationToken);
+        await sender.Send(new ArchiveProductCommand(id, sku), cancellationToken);
         return Ok();
     }
 
-    [HttpGet("sizes")]
-    public async Task<IActionResult> GetSizes(CancellationToken cancellationToken)
+    [HttpPost("{id:guid}/variants/{sku}/restore")]
+    public async Task<IActionResult> Restore(Guid id, string sku, CancellationToken cancellationToken)
     {
-        var sizes = await sender.Send(new GetProductSizesQuery(), cancellationToken);
-        return Ok(sizes);
+        await sender.Send(new RestoreProductCommand(id, sku), cancellationToken);
+        return Ok();
     }
 }

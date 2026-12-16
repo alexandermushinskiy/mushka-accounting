@@ -2,7 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Mediator;
 using Microsoft.AspNetCore.Mvc;
-using Mushka.Application.Customers.Queries.GetByName;
+using Mushka.Application.Customers.Queries.GetCustomersByName;
 
 namespace Mushka.Api.Controllers;
 
@@ -14,8 +14,8 @@ public class CustomersController : ControllerBase
     {
     }
 
-    [HttpGet("filter")]
-    public async Task<IActionResult> Filter(string name, CancellationToken cancellationToken)
+    [HttpGet]
+    public async Task<IActionResult> Get(string name, CancellationToken cancellationToken)
     {
         var customers = await sender.Send(new GetCustomersByNameQuery(name), cancellationToken);
         return Ok(customers);

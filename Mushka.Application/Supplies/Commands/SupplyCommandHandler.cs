@@ -1,136 +1,130 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Mediator;
+using Mushka.Application.Abstractions;
 using Mushka.Application.Exceptions;
-using Mushka.Application.Supplies.Converters;
-using Mushka.Domain.Comparers;
-using Mushka.Domain.Extensibility.Repositories;
-using Mushka.Domain.Strings;
+using Mushka.Domain.Procurement.Supplies;
+using Mushka.Domain.SharedKernel.Providers;
+using Mushka.Domain.SharedKernel.ValueObjects;
 
 namespace Mushka.Application.Supplies.Commands;
 
+/// <summary>
+/// Handles supply commands. Stock is not touched here: the Supply aggregate raises
+/// SupplyRecorded / SupplyRevised / SupplyDeleted, and <c>SupplyEventHandler</c> updates stock
+/// inside the same unit of work.
+/// </summary>
 public sealed class SupplyCommandHandler :
     ICommandHandler<CreateSupplyCommand>,
     ICommandHandler<UpdateSupplyCommand>,
     ICommandHandler<DeleteSupplyCommand>
 {
-    private readonly IStorage _storage;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly ISupplyRepository _supplyRepository;
-    private readonly IProductRepository _productRepository;
-    private readonly ICreateSupplyConverter _createSupplyConverter;
-    private readonly IUpdateSupplyConverter _updateSupplyConverter;
+    private readonly IGuidProvider _guidProvider;
 
     public SupplyCommandHandler(
-        IStorage storage,
-        ICreateSupplyConverter createSupplyConverter,
-        IUpdateSupplyConverter updateSupplyConverter)
+        IUnitOfWork unitOfWork,
+        ISupplyRepository supplyRepository,
+        IGuidProvider guidProvider)
     {
-        _storage = storage;
-        _supplyRepository = storage.GetRepository<ISupplyRepository>();
-        _productRepository = storage.GetRepository<IProductRepository>();
-        _createSupplyConverter = createSupplyConverter;
-        _updateSupplyConverter = updateSupplyConverter;
+        _unitOfWork = unitOfWork;
+        _supplyRepository = supplyRepository;
+        _guidProvider = guidProvider;
     }
 
     public async ValueTask<Unit> Handle(CreateSupplyCommand command, CancellationToken cancellationToken)
     {
-        var supply = _createSupplyConverter.ToSupply(command);
+        var data = command.Supply;
 
-        foreach (var supplyProduct in supply.Products)
-        {
-            var storedProduct = await _productRepository.GetByIdAsync(supplyProduct.ProductId, cancellationToken);
+        var supply = new Supply(
+            _guidProvider.NewGuid(),
+            data.SupplierId,
+            data.Description,
+            data.RequestDate,
+            data.ReceivedDate,
+            data.CostMethod,
+            ConvertToLines(command.Lines),
+            ConvertToPayment(data.Prepayment, data.PrepaymentMethod),
+            ConvertToPayment(data.DeliveryCost, data.DeliveryCostMethod),
+            ConvertToFee(data.BankFee),
+            data.Notes);
 
-            if (storedProduct == null)
-            {
-                throw new NotFoundException(ValidationErrors.ProductNotFound);
-            }
-
-            storedProduct.Quantity += supplyProduct.Quantity;
-            _productRepository.Update(storedProduct);
-        }
-
-        _supplyRepository.Add(supply);
-        await _storage.SaveAsync(cancellationToken);
+        await _supplyRepository.InsertAsync(supply, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Unit.Value;
     }
 
     public async ValueTask<Unit> Handle(UpdateSupplyCommand command, CancellationToken cancellationToken)
     {
-        var storedSupply = await _supplyRepository.GetByIdAsync(command.Id, cancellationToken);
+        var supply = await GetSupply(command.Id, cancellationToken);
+        var data = command.Supply;
 
-        if (storedSupply == null)
-        {
-            throw new NotFoundException(ValidationErrors.SupplyNotFound);
-        }
+        supply.Update(
+            data.SupplierId,
+            data.Description,
+            data.RequestDate,
+            data.ReceivedDate,
+            data.CostMethod,
+            ConvertToLines(command.Lines),
+            ConvertToPayment(data.Prepayment, data.PrepaymentMethod),
+            ConvertToPayment(data.DeliveryCost, data.DeliveryCostMethod),
+            ConvertToFee(data.BankFee),
+            data.Notes);
 
-        var supply = _updateSupplyConverter.ToSupply(command);
-
-        foreach (var supplyProduct in supply.Products)
-        {
-            var storedProduct = await _productRepository.GetByIdAsync(supplyProduct.ProductId, cancellationToken);
-
-            if (storedProduct == null)
-            {
-                throw new NotFoundException(ValidationErrors.ProductNotFound);
-            }
-
-            var storedSupplyQuantity = storedSupply.Products
-                .FirstOrDefault(product => product.ProductId == storedProduct.Id)?.Quantity ?? 0;
-
-            if (storedSupplyQuantity != supplyProduct.Quantity)
-            {
-                storedProduct.Quantity = storedProduct.Quantity - storedSupplyQuantity + supplyProduct.Quantity;
-                _productRepository.Update(storedProduct);
-            }
-        }
-
-        foreach (var removedProduct in storedSupply.Products.Except(supply.Products, new SupplyProductComparer()))
-        {
-            var storedProduct = await _productRepository.GetByIdAsync(removedProduct.ProductId, cancellationToken);
-
-            if (storedProduct == null)
-            {
-                throw new NotFoundException(ValidationErrors.ProductNotFound);
-            }
-
-            storedProduct.Quantity -= removedProduct.Quantity;
-            _productRepository.Update(storedProduct);
-        }
-
-        _supplyRepository.Update(supply);
-        await _storage.SaveAsync(cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Unit.Value;
     }
 
     public async ValueTask<Unit> Handle(DeleteSupplyCommand command, CancellationToken cancellationToken)
     {
-        var supply = await _supplyRepository.GetByIdAsync(command.Id, cancellationToken);
-
-        if (supply == null)
-        {
-            throw new NotFoundException(ValidationErrors.SupplyNotFound);
-        }
-
-        foreach (var supplyProduct in supply.Products)
-        {
-            var storedProduct = await _productRepository.GetByIdAsync(supplyProduct.ProductId, cancellationToken);
-
-            if (storedProduct == null)
-            {
-                throw new NotFoundException(ValidationErrors.ProductNotFound);
-            }
-
-            storedProduct.Quantity -= supplyProduct.Quantity;
-            _productRepository.Update(storedProduct);
-        }
+        var supply = await GetSupply(command.Id, cancellationToken);
+        supply.Delete();
 
         _supplyRepository.Delete(supply);
-        await _storage.SaveAsync(cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Unit.Value;
     }
+
+    private async Task<Supply> GetSupply(Guid supplyId, CancellationToken cancellationToken)
+    {
+        var supply = await _supplyRepository.GetByIdAsync(supplyId, cancellationToken);
+        EntityNotFoundException.ThrowIfNull(supply, SupplyErrors.SupplyNotFound);
+
+        return supply!;
+    }
+
+    private static List<SupplyLine> ConvertToLines(IEnumerable<SupplyLineData>? lines) =>
+        (lines ?? Enumerable.Empty<SupplyLineData>())
+            .Select(line => new SupplyLine(
+                new Sku(line.Sku),
+                new Quantity(line.Quantity),
+                new Money(line.UnitPrice),
+                new Money(line.CostPrice)))
+            .ToList();
+
+    // Legacy clients send "no payment" as null or 0: in the domain that is no payment at all.
+    private static Payment? ConvertToPayment(decimal? amount, PaymentMethod? method)
+    {
+        if (amount is null or <= 0)
+        {
+            return null;
+        }
+
+        if (method is null)
+        {
+            throw new ApplicationValidationException("A payment method is required when a payment amount is set.");
+        }
+
+        return new Payment(new Money(amount.Value), method.Value);
+    }
+
+    private static Money? ConvertToFee(decimal? fee) =>
+        fee is null ? null : new Money(fee.Value);
 }

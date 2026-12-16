@@ -1,5 +1,6 @@
 using System;
-using Mushka.Domain.Entities;
+using System.Collections.Generic;
+using Mushka.Domain.SharedKernel.ValueObjects;
 
 namespace Mushka.Application.CorporateOrders.Commands;
 
@@ -20,9 +21,10 @@ public sealed record CorporateOrderData(
     string ContactPerson,
     string Phone,
     string Email,
-    string Notes);
+    string Notes,
+    IReadOnlyCollection<CorporateOrderLineData> Lines);
 
-public sealed record CorporateOrderProductData(
+public sealed record CorporateOrderLineData(
     string Name,
     int Quantity,
     decimal UnitPrice,

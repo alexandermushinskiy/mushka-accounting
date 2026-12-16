@@ -1,47 +1,55 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Mediator;
-using Mushka.Domain.Dto;
 using Mushka.Application.Analytics.Providers;
-using Mushka.Core.Extensibility.Providers;
-using Mushka.Domain.Extensibility.Repositories;
+using Mushka.Domain.Sales.Orders;
+using Mushka.Domain.SharedKernel.Providers;
 
 namespace Mushka.Application.Analytics.Queries.GetSoldProductsCount;
 
-public sealed class GetSoldProductsCountQueryHandler : IQueryHandler<GetSoldProductsCountQuery, SoldProductsCountReadModel>
+public sealed class GetSoldProductsCountQueryHandler : IQueryHandler<GetSoldProductsCountQuery, IReadOnlyCollection<SoldProductReadModel>>
 {
-    private readonly IAnalyticsRepository _analyticsRepository;
+    private readonly IOrderRepository _orderRepository;
+    private readonly IAnalyticsCatalogProvider _catalogProvider;
     private readonly IDateTimeProvider _dateTimeProvider;
     private readonly IAnalyticsPeriodProvider _analyticsPeriodProvider;
 
     public GetSoldProductsCountQueryHandler(
-        IStorage storage,
+        IOrderRepository orderRepository,
+        IAnalyticsCatalogProvider catalogProvider,
         IDateTimeProvider dateTimeProvider,
         IAnalyticsPeriodProvider analyticsPeriodProvider)
     {
-        _analyticsRepository = storage.GetRepository<IAnalyticsRepository>();
+        _orderRepository = orderRepository;
+        _catalogProvider = catalogProvider;
         _dateTimeProvider = dateTimeProvider;
         _analyticsPeriodProvider = analyticsPeriodProvider;
     }
 
-    public async ValueTask<SoldProductsCountReadModel> Handle(GetSoldProductsCountQuery query, CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyCollection<SoldProductReadModel>> Handle(GetSoldProductsCountQuery query, CancellationToken cancellationToken)
     {
         var limitDate = _analyticsPeriodProvider.StartOfWindow(_dateTimeProvider.GetNow(), query.Period);
-        var soldProducts = await _analyticsRepository.GetSoldProductsCount(limitDate, cancellationToken);
+        var variants = await _catalogProvider.GetTrackedVariantsAsync(cancellationToken);
+        var orders = await _orderRepository.GetListAsync(order => order.OrderDate > limitDate, cancellationToken);
 
-        var readModel = ToReadModel(soldProducts);
-        return readModel;
-    }
-
-    private static SoldProductsCountReadModel ToReadModel(IEnumerable<SoldProductsCount> soldProducts) =>
-        new SoldProductsCountReadModel
-        {
-            Data = soldProducts.Select(item => new SoldProductsCountItemReadModel
+        // Every month that has orders is reported, even when none of them contain tracked products (0).
+        var items = orders
+            .GroupBy(order => new { order.OrderDate.Year, order.OrderDate.Month })
+            .Select(group =>
             {
-                CreatedOn = item.CreatedOn,
-                Quantity = item.Quantity
-            }).ToList()
-        };
+                var createdOn = new DateTime(group.Key.Year, group.Key.Month, 1);
+                var quantity = group
+                    .SelectMany(order => order.Lines)
+                    .Where(line => variants.ContainsKey(line.Sku.Value))
+                    .Sum(line => line.Quantity.Value);
+                return new SoldProductReadModel(CreatedOn: createdOn, Quantity: quantity);
+            })
+            .OrderBy(item => item.CreatedOn)
+            .ToList();
+
+        return items;
+    }
 }

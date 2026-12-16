@@ -3,8 +3,8 @@ using System.Threading.Tasks;
 using Mediator;
 using Mushka.Application.Exceptions;
 using Mushka.Application.Providers;
-using Mushka.Domain.Extensibility.Repositories;
-using Mushka.Domain.Strings;
+using Mushka.Domain.Catalog.Products;
+using Mushka.Domain.SharedKernel.ValueObjects;
 
 namespace Mushka.Application.Products.Queries.GetCostPrice;
 
@@ -13,26 +13,22 @@ public sealed class GetProductCostPriceQueryHandler : IQueryHandler<GetProductCo
     private readonly IProductRepository _productRepository;
     private readonly ICostPriceProvider _costPriceProvider;
 
-    public GetProductCostPriceQueryHandler(IStorage storage, ICostPriceProvider costPriceProvider)
+    public GetProductCostPriceQueryHandler(IProductRepository productRepository, ICostPriceProvider costPriceProvider)
     {
-        _productRepository = storage.GetRepository<IProductRepository>();
+        _productRepository = productRepository;
         _costPriceProvider = costPriceProvider;
     }
 
     public async ValueTask<GetProductCostPriceReadModel> Handle(GetProductCostPriceQuery query, CancellationToken cancellationToken)
     {
-        var product = await _productRepository.GetByIdAsync(query.Id, cancellationToken);
-
-        if (product == null)
+        var sku = new Sku(query.Sku);
+        if (!await _productRepository.SkuExistsAsync(sku, cancellationToken: cancellationToken))
         {
-            throw new NotFoundException(ValidationErrors.ProductNotFound);
+            throw new EntityNotFoundException(ProductErrors.ProductNotFound);
         }
 
-        var costPrice = await _costPriceProvider.CalculateAsync(query.Id, query.ProductsCount, cancellationToken);
+        var costPrice = await _costPriceProvider.CalculateAsync(sku, query.ProductsCount, cancellationToken);
 
-        return new GetProductCostPriceReadModel
-        {
-            CostPrice = costPrice
-        };
+        return new GetProductCostPriceReadModel(costPrice);
     }
 }

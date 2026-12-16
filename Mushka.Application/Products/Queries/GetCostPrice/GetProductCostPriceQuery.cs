@@ -1,6 +1,6 @@
-using System;
 using Mediator;
 
 namespace Mushka.Application.Products.Queries.GetCostPrice;
 
-public sealed record GetProductCostPriceQuery(Guid Id, int ProductsCount) : IQuery<GetProductCostPriceReadModel>;
+/// <summary>Cost price of a product variant by its SKU. SKUs are unique across all products, so no product id is needed.</summary>
+public sealed record GetProductCostPriceQuery(string Sku, int ProductsCount) : IQuery<GetProductCostPriceReadModel>;

@@ -1,12 +1,12 @@
-using System;
+﻿using System.ComponentModel.DataAnnotations;
 using Mushka.Api.Filters;
 
 namespace Mushka.Api.ClientModels.Order;
 
 public class OrderProductRequestModel
 {
-    [RequireNonDefault]
-    public Guid ProductId { get; set; }
+    [Required]
+    public string Sku { get; set; }
 
     [RequireNonDefault]
     public int Quantity { get; set; }

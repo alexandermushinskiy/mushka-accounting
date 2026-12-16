@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using Mushka.Api.Filters;
-using Mushka.Domain.Entities;
+using Mushka.Domain.SharedKernel.ValueObjects;
 
 namespace Mushka.Api.ClientModels.CorporateOrder;
 
@@ -56,3 +56,4 @@ public class CorporateOrderRequestModel
     [MinLength(1)]
     public IEnumerable<CorporateOrderProductRequestModel> Products { get; set; }
 }
+

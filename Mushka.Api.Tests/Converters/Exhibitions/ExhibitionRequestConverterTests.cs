@@ -2,7 +2,8 @@ using System;
 using FluentAssertions;
 using Mushka.Api.ClientModels.Exhibition;
 using Mushka.Api.Converters.Exhibitions;
-using Mushka.Domain.Entities;
+using Mushka.Application.Exhibitions.Commands;
+using Mushka.Domain.SharedKernel.ValueObjects;
 using Xunit;
 
 namespace Mushka.Api.Tests.Converters.Exhibitions;
@@ -14,71 +15,64 @@ public class ExhibitionRequestConverterTests
     [Fact]
     public void ToCreateCommand_MapsRequest()
     {
-        var productId = Guid.NewGuid();
-        var request = Request(productId);
+        var sku = "SKU-1";
+        var request = Request(sku);
 
         var command = _converter.ToCreateCommand(request);
 
         command.Exhibition.Name.Should().Be("Fair");
-        command.Exhibition.FromDate.Should().Be(new DateTime(2024, 6, 1));
-        command.Exhibition.ToDate.Should().Be(new DateTime(2024, 6, 3));
+        command.Exhibition.FromDate.Should().Be(new DateOnly(2024, 6, 1));
+        command.Exhibition.ToDate.Should().Be(new DateOnly(2024, 6, 3));
         command.Exhibition.City.Should().Be("Kyiv");
-        command.Exhibition.ParticipationCost.Should().Be(100);
-        command.Exhibition.ParticipationCostMethod.Should().Be(PaymentMethod.Cash);
-        command.Exhibition.AccommodationCost.Should().Be(40);
-        command.Exhibition.AccommodationCostMethod.Should().Be(PaymentMethod.TransferToCard);
-        command.Exhibition.FareCost.Should().Be(15);
-        command.Exhibition.FareCostMethod.Should().Be(PaymentMethod.LiqPay);
+        command.Exhibition.ParticipationCost.Should().Be(new PaymentData(100, PaymentMethod.Cash));
+        command.Exhibition.AccommodationCost.Should().Be(new PaymentData(40, PaymentMethod.TransferToCard));
+        command.Exhibition.FareCost.Should().BeNull();
         command.Exhibition.Profit.Should().Be(80);
         command.Exhibition.Notes.Should().Be("note");
-        command.Products.Should().ContainSingle()
-            .Which.Should().BeEquivalentTo(new { ProductId = productId, Quantity = 3, UnitPrice = 12m, CostPrice = 6m });
+        command.Exhibition.Lines.Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(new { Sku = sku, Quantity = 3, UnitPrice = 12m, CostPrice = 6m });
     }
 
     [Fact]
     public void ToUpdateCommand_UsesRouteId_AndMapsRequest()
     {
         var id = Guid.NewGuid();
-        var request = Request(Guid.NewGuid());
+        var request = Request("SKU-1");
 
         var command = _converter.ToUpdateCommand(id, request);
 
         command.Id.Should().Be(id);
         command.Exhibition.Name.Should().Be("Fair");
-        command.Products.Should().ContainSingle();
+        command.Exhibition.Lines.Should().ContainSingle();
     }
 
     [Fact]
-    public void ToCreateCommand_WhenProductsAreNull_ReturnsEmptyProducts()
+    public void ToCreateCommand_WhenLinesAreNull_ReturnsEmptyLines()
     {
-        var request = Request(Guid.NewGuid());
-        request.Products = null;
+        var request = Request("SKU-1");
+        request.Lines = null;
 
         var command = _converter.ToCreateCommand(request);
 
-        command.Products.Should().BeEmpty();
+        command.Exhibition.Lines.Should().BeEmpty();
     }
 
-    private static ExhibitionRequestModel Request(Guid productId) =>
+    private static ExhibitionRequestModel Request(string sku) =>
         new ExhibitionRequestModel
         {
             Name = "Fair",
-            FromDate = new DateTime(2024, 6, 1),
-            ToDate = new DateTime(2024, 6, 3),
+            FromDate = new DateOnly(2024, 6, 1),
+            ToDate = new DateOnly(2024, 6, 3),
             City = "Kyiv",
-            ParticipationCost = 100,
-            ParticipationCostMethod = PaymentMethod.Cash,
-            AccommodationCost = 40,
-            AccommodationCostMethod = PaymentMethod.TransferToCard,
-            FareCost = 15,
-            FareCostMethod = PaymentMethod.LiqPay,
+            ParticipationCost = new PaymentRequestModel { Amount = 100, Method = PaymentMethod.Cash },
+            AccommodationCost = new PaymentRequestModel { Amount = 40, Method = PaymentMethod.TransferToCard },
             Profit = 80,
             Notes = "note",
-            Products = new[]
+            Lines = new[]
             {
-                new ExhibitionProductRequestModel
+                new ExhibitionLineRequestModel
                 {
-                    ProductId = productId,
+                    Sku = sku,
                     Quantity = 3,
                     UnitPrice = 12,
                     CostPrice = 6
