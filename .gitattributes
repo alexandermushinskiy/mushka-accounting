@@ -1,0 +1,21 @@
+# Line endings: LF in the repository, CRLF in the working tree.
+# After adding this file run once: git add --renormalize .
+* text=auto eol=crlf
+
+# Scripts that run on Linux keep LF.
+*.sh text eol=lf
+
+# Binary files: never convert.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
+*.dll binary
+*.exe binary

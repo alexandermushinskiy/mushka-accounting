@@ -102,6 +102,28 @@ public class CorporateOrderCommandHandlerTests
     }
 
     [Fact]
+    public async Task Create_WithNegativePaymentAmounts_TreatsThemAsNoPayment()
+    {
+        CorporateOrder inserted = null!;
+        _repository
+            .Setup(repository => repository.InsertAsync(It.IsAny<CorporateOrder>(), It.IsAny<CancellationToken>()))
+            .Callback<CorporateOrder, CancellationToken>((order, _) => inserted = order)
+            .Returns(Task.CompletedTask);
+        var data = OrderData() with
+        {
+            Prepayment = -10,
+            PrepaymentMethod = null,
+            DeliveryCost = -5,
+            DeliveryCostMethod = null
+        };
+
+        await _handler.Handle(new CreateCorporateOrderCommand(data), CancellationToken.None);
+
+        inserted.Prepayment.Should().BeNull();
+        inserted.DeliveryPayment.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Create_WhenPrepaymentHasNoMethod_ThrowsValidationException()
     {
         var data = OrderData() with { PrepaymentMethod = null };

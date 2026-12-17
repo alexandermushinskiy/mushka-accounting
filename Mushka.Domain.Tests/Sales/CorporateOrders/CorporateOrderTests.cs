@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using FluentAssertions;
 using Mushka.Domain.Sales.CorporateOrders;
 using Mushka.Domain.Sales.Orders;
@@ -181,6 +182,30 @@ public class CorporateOrderTests
         order.Profit.Should().Be(280m);
         order.BalanceDue.Value.Should().Be(0m);
         order.DomainEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Update_WithSameLines_KeepsExistingLineInstances()
+    {
+        var order = Create(Line("A", 1, 100m, 50m), Line("B", 2, 10m));
+        var before = order.Lines.ToList();
+
+        order.Update(order.Number, SomeDate, Client, PaymentMethod.Cash, [Line(" A ", 1, 100m, 50m), Line("B", 2, 10m)]);
+
+        order.Lines.Should().HaveCount(2);
+        order.Lines.Zip(before).Should().OnlyContain(pair => ReferenceEquals(pair.First, pair.Second));
+    }
+
+    [Fact]
+    public void Update_WithChangedLines_ReplacesLines()
+    {
+        var order = Create(Line("A", 1, 100m), Line("B", 2, 10m));
+        var before = order.Lines.ToList();
+
+        order.Update(order.Number, SomeDate, Client, PaymentMethod.Cash, [Line("B", 2, 10m), Line("A", 1, 100m)]);
+
+        order.Lines.Select(l => l.Name).Should().Equal("B", "A");
+        order.Lines.Should().NotContain(line => before.Any(old => ReferenceEquals(old, line)));
     }
 
     [Fact]

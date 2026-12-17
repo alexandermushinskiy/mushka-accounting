@@ -39,7 +39,7 @@ public sealed class Product : AggregateRoot
     {
         Id = id;
         Name = name.Trim();
-        Description = description;
+        Description = description?.Trim();
         Type = type;
         Hosiery = hosiery;
     }
@@ -218,7 +218,7 @@ public sealed class Product : AggregateRoot
         DomainValidationException.ThrowIfNullOrWhiteSpace(name);
 
         Name = name.Trim();
-        Description = description;
+        Description = description?.Trim();
     }
 
     private ProductVariant AddVariant(

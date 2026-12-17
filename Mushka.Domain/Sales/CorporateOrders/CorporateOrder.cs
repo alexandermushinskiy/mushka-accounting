@@ -145,12 +145,22 @@ public sealed class CorporateOrder : AggregateRoot
         }
     }
 
-    // Lines have no identity: the whole list is replaced.
+    // Lines are values: if they changed, replace them all; if not, leave the rows alone.
     private void ReplaceLines(IReadOnlyCollection<CorporateOrderLineDraft> drafts)
     {
+        var lines = drafts
+            .Select(d => new CorporateOrderLine(d.Name, d.Quantity, d.UnitPrice, d.CostPrice))
+            .ToList();
+
+        if (_lines.Count == lines.Count && _lines.SequenceEqual(lines))
+        {
+            return;
+        }
+
         _lines.Clear();
-        _lines.AddRange(drafts.Select(d => new CorporateOrderLine(d.Name, d.Quantity, d.UnitPrice, d.CostPrice)));
+        _lines.AddRange(lines);
     }
+
     private static Totals Calculate(IReadOnlyCollection<CorporateOrderLineDraft> lines, TaxRate tax)
     {
         var subtotal = lines.Aggregate(Money.Zero(), (sum, l) => sum + l.UnitPrice.Multiply(l.Quantity.Value));

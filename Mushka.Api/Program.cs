@@ -1,4 +1,3 @@
-using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,6 +6,7 @@ using Mushka.Api.Extensions;
 using Mushka.Api.Filters;
 using Mushka.Application.Extensions;
 using Mushka.Infrastructure.Database.Extensions;
+using Mushka.Infrastructure.Events;
 using Mushka.Infrastructure.Extensions;
 using Newtonsoft.Json.Serialization;
 using NLog.Web;
@@ -20,8 +20,7 @@ builder.Host.UseNLog();
 builder.Services
     .AddApplication()
     // TODO: Rename after migration to new database
-    .ConfigureNewInfrastructure(builder.Configuration.GetConnectionString("NewMushkaDb"))
-
+    .ConfigureNewInfrastructure(builder.Configuration.GetConnectionString("MushkaDb"))
     .AddApi();
 
 builder.Services
@@ -37,7 +36,7 @@ builder.Services.AddMediator(options =>
 {
     options.ServiceLifetime = ServiceLifetime.Scoped;
     options.Namespace = "Mushka.Api.Mediator";
-    //options.PipelineBehaviors = [typeof(LoggingBehavior<,>)];
+    options.PipelineBehaviors = [typeof(LoggingBehavior<,>)];
 });
 
 builder.Services.AddCors(options =>
@@ -53,7 +52,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c => c.CustomSchemaIds(type => type.FullName?.Replace("+", ".")));
 
 var app = builder.Build();
-await InitializeApplication(app);
+InitializeApplication(app);
 
 if (app.Environment.IsDevelopment())
 {
@@ -73,13 +72,8 @@ app.MapControllers();
 
 app.Run();
 
-static async Task InitializeApplication(WebApplication app)
+static void InitializeApplication(WebApplication app)
 {
     using IServiceScope scope = app.Services.CreateScope();
     scope.MigrateDatabase();
-    //await scope.LoadConfiguration();
-    //await scope.LoadCentralKitchens();
-    //await scope.LoadRestaurants();
-    //await scope.LoadStockCatalog();
-    //await scope.LoadSwiftSensorAccount();
 }

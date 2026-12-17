@@ -6,11 +6,11 @@ namespace Mushka.Infrastructure.Database;
 
 /// <summary>
 /// Design-time factory used by EF Core tooling (dotnet ef migrations ...).
-/// Reads the "NewMushkaDb" connection string from the Mushka.Api appsettings files.
+/// Reads the "MushkaDb" connection string from the Mushka.Api appsettings files.
 /// </summary>
 public class MushkaDbContextFactory : IDesignTimeDbContextFactory<MushkaDbContext>
 {
-    private const string ConnectionStringName = "NewMushkaDb";
+    private const string ConnectionStringName = "MushkaDb";
 
     public MushkaDbContext CreateDbContext(string[] args)
     {

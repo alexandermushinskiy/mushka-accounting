@@ -126,10 +126,10 @@ public sealed class CorporateOrderCommandHandler :
             .ToList();
 
     // Legacy stored amount and method separately; both must be present for a payment to exist.
-    // A missing or zero amount means "no payment".
+    // A missing, zero or negative amount means "no payment" (same rule as supplies).
     private static Payment? ToPayment(decimal? amount, PaymentMethod? method, string name)
     {
-        if (amount is null or 0)
+        if (amount is null or <= 0)
         {
             return null;
         }

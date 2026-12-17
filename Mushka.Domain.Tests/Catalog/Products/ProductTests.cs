@@ -52,6 +52,16 @@ public class ProductTests
     }
 
     [Fact]
+    public void CreateAccessory_TrimsNameAndDescription()
+    {
+        var product = Product.CreateAccessory(
+            Guid.NewGuid(), " Gift box ", "  Cardboard ", ProductType.Packaging, Guid.NewGuid(), SkuOf("BOX-9"), Uah(20m));
+
+        product.Name.Should().Be("Gift box");
+        product.Description.Should().Be("Cardboard");
+    }
+
+    [Fact]
     public void CreateHosiery_RaisesProductVariantAdded()
     {
         var product = Hosiery(sku: "SOCK-M");
@@ -265,7 +275,7 @@ public class ProductTests
         product.ClearDomainEvents();
         var newHosiery = new HosieryDetails(KnitType.Terry, 35);
 
-        product.UpdateHosiery(" Warm socks ", "Wool", SkuOf("SOCK-M"), Uah(150m), newHosiery, SizeOf("M"), Guid.NewGuid());
+        product.UpdateHosiery(" Warm socks ", "  Wool ", SkuOf("SOCK-M"), Uah(150m), newHosiery, SizeOf("M"), Guid.NewGuid());
 
         product.Name.Should().Be("Warm socks");
         product.Description.Should().Be("Wool");
