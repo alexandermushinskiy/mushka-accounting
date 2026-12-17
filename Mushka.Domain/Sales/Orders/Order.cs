@@ -53,6 +53,7 @@ public class Order : AggregateRoot
         Discount = discount ?? Discount.None;
         DeliveryAddress = deliveryAddress;
         Notes = notes?.Trim();
+        Total = Money.Zero();
         _lines = lines.ToList();
         
         Recalculate();
