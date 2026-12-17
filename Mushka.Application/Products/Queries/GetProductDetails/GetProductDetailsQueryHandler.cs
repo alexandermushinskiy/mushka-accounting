@@ -33,11 +33,12 @@ public sealed class GetProductDetailsQueryHandler : IQueryHandler<GetProductDeta
             product.Type.ToString(),
             Product.IsHosiery(product.Type),
             product.IsArchived,
+            product.Hosiery?.KnitType,
+            product.Hosiery?.Height,
             product.Variants.Select(ToVariant).ToList());
 
     private static ProductVariantReadModel ToVariant(ProductVariant variant) =>
         new ProductVariantReadModel(
-            variant.Id,
             variant.Sku.Value,
             variant.SizeName,
             variant.Price.Value,
