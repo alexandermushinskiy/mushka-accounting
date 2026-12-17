@@ -3,120 +3,133 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
+using Mushka.Application.Abstractions;
 using Mushka.Application.Exceptions;
 using Mushka.Application.Expenses.Commands;
-using Mushka.Application.Expenses.Converters;
-using Mushka.Domain.Entities;
-using Mushka.Domain.Extensibility.Repositories;
-using Mushka.Domain.Strings;
+using Mushka.Domain.Finance.Expenses;
+using Mushka.Domain.SharedKernel.Exceptions;
+using Mushka.Domain.SharedKernel.Providers;
+using Mushka.Domain.SharedKernel.ValueObjects;
 using Xunit;
 
 namespace Mushka.Application.Tests.Expenses.Commands;
 
 public class ExpenseCommandHandlerTests
 {
-    private readonly Mock<IStorage> _storage = new Mock<IStorage>();
-    private readonly Mock<IExpenseRepository> _repository = new Mock<IExpenseRepository>();
-    private readonly Mock<ICreateExpenseConverter> _createConverter = new Mock<ICreateExpenseConverter>();
-    private readonly Mock<IUpdateExpenseConverter> _updateConverter = new Mock<IUpdateExpenseConverter>();
+    private readonly Mock<IUnitOfWork> _unitOfWork;
+    private readonly Mock<IExpenseRepository> _repository;
+    private readonly Mock<IGuidProvider> _guidProvider;
     private readonly ExpenseCommandHandler _handler;
 
     public ExpenseCommandHandlerTests()
     {
-        _storage.Setup(storage => storage.GetRepository<IExpenseRepository>()).Returns(_repository.Object);
-        _storage.Setup(storage => storage.SaveAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
-        _handler = new ExpenseCommandHandler(_storage.Object, _createConverter.Object, _updateConverter.Object);
+        _unitOfWork = new Mock<IUnitOfWork>();
+        _repository = new Mock<IExpenseRepository>();
+        _guidProvider = new Mock<IGuidProvider>();
+
+        _unitOfWork
+            .Setup(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
+        _guidProvider.Setup(provider => provider.NewGuid()).Returns(Guid.NewGuid);
+        _handler = new ExpenseCommandHandler(_unitOfWork.Object, _repository.Object, _guidProvider.Object);
     }
 
     [Fact]
-    public async Task Create_AddsExpenseAndSaves()
+    public async Task Create_InsertsExpenseAndSaves()
     {
-        var command = CreateCommand();
-        var expense = new Expense { Purpose = "Ads" };
-        _createConverter.Setup(converter => converter.ToExpense(command)).Returns(expense);
+        Expense inserted = null!;
+        _repository
+            .Setup(repository => repository.InsertAsync(It.IsAny<Expense>(), It.IsAny<CancellationToken>()))
+            .Callback<Expense, CancellationToken>((expense, _) => inserted = expense)
+            .Returns(Task.CompletedTask);
 
-        await _handler.Handle(command, CancellationToken.None);
+        await _handler.Handle(new CreateExpenseCommand(SampleData()), CancellationToken.None);
 
-        _repository.Verify(repository => repository.Add(expense), Times.Once);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Once);
+        inserted.Should().NotBeNull();
+        inserted.Id.Should().NotBeEmpty();
+        inserted.Purpose.Should().Be("Ads");
+        inserted.Amount.Value.Should().Be(25m);
+        inserted.PaymentMethod.Should().Be(PaymentMethod.Cash);
+        inserted.Category.Should().Be(ExpenseCategory.Advertising);
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task Update_WhenExpenseIsMissing_ThrowsNotFoundException()
+    public async Task Update_WhenExpenseIsMissing_ThrowsEntityNotFoundException()
     {
-        var command = UpdateCommand(Guid.NewGuid());
+        var command = new UpdateExpenseCommand(Guid.NewGuid(), SampleData());
         _repository
             .Setup(repository => repository.GetByIdAsync(command.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Expense)null);
+            .ReturnsAsync(() => null);
 
         var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
 
-        exception.Should().BeOfType<NotFoundException>()
-            .Which.ErrorKey.Should().Be(ValidationErrors.ExpenseNotFound);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Never);
+        exception.Should().BeOfType<EntityNotFoundException>();
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task Update_ReplacesExpenseFromRequestAndSaves()
+    public async Task Update_AppliesChangesToStoredExpense_AndSaves()
     {
-        var command = UpdateCommand(Guid.NewGuid());
-        var existing = new Expense { Id = command.Id, CreatedOn = new DateTime(2020, 1, 1), Purpose = "Old" };
-        var updated = new Expense { Id = command.Id, CreatedOn = new DateTime(2024, 2, 3), Purpose = "New" };
+        var stored = NewExpense();
         _repository
-            .Setup(repository => repository.GetByIdAsync(command.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(existing);
-        _updateConverter.Setup(converter => converter.ToExpense(command)).Returns(updated);
+            .Setup(repository => repository.GetByIdAsync(stored.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
 
-        await _handler.Handle(command, CancellationToken.None);
+        await _handler.Handle(new UpdateExpenseCommand(stored.Id, SampleData()), CancellationToken.None);
 
-        updated.CreatedOn.Should().Be(new DateTime(2024, 2, 3));
-        _repository.Verify(repository => repository.Update(updated), Times.Once);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Once);
+        stored.Purpose.Should().Be("Ads");
+        stored.Amount.Value.Should().Be(25m);
+        stored.SupplierName.Should().Be("Agency");
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task Delete_WhenExpenseIsMissing_ThrowsNotFoundException()
+    public async Task Update_WhenAmountIsNotPositive_ThrowsBusinessLogicException()
+    {
+        var stored = NewExpense();
+        _repository
+            .Setup(repository => repository.GetByIdAsync(stored.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
+
+        var exception = await Record.ExceptionAsync(() =>
+            _handler.Handle(new UpdateExpenseCommand(stored.Id, SampleData() with { Amount = 0 }), CancellationToken.None).AsTask());
+
+        exception.Should().BeOfType<BusinessLogicException>();
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Delete_WhenExpenseIsMissing_ThrowsEntityNotFoundException()
     {
         var command = new DeleteExpenseCommand(Guid.NewGuid());
         _repository
             .Setup(repository => repository.GetByIdAsync(command.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Expense)null);
+            .ReturnsAsync(() => null);
 
         var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
 
-        exception.Should().BeOfType<NotFoundException>()
-            .Which.ErrorKey.Should().Be(ValidationErrors.ExpenseNotFound);
+        exception.Should().BeOfType<EntityNotFoundException>();
         _repository.Verify(repository => repository.Delete(It.IsAny<Expense>()), Times.Never);
     }
 
     [Fact]
     public async Task Delete_DeletesExpenseAndSaves()
     {
-        var expense = new Expense { Id = Guid.NewGuid() };
-        var command = new DeleteExpenseCommand(expense.Id);
+        var stored = NewExpense();
         _repository
-            .Setup(repository => repository.GetByIdAsync(command.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(expense);
+            .Setup(repository => repository.GetByIdAsync(stored.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
 
-        await _handler.Handle(command, CancellationToken.None);
+        await _handler.Handle(new DeleteExpenseCommand(stored.Id), CancellationToken.None);
 
-        _repository.Verify(repository => repository.Delete(expense), Times.Once);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(repository => repository.Delete(stored), Times.Once);
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    private static CreateExpenseCommand CreateCommand() =>
-        new CreateExpenseCommand(ExpenseModel());
+    private static Expense NewExpense() =>
+        new Expense(Guid.NewGuid(), new DateTime(2024, 1, 1), ExpenseCategory.Other, "Old", new Money(1), PaymentMethod.LiqPay);
 
-    private static UpdateExpenseCommand UpdateCommand(Guid id) =>
-        new UpdateExpenseCommand(id, ExpenseModel());
-
-    private static ExpenseData ExpenseModel() =>
-        new ExpenseData(
-            new DateTime(2024, 2, 3),
-            ExpenseCategory.Advertising,
-            "Ads",
-            10m,
-            PaymentMethod.Cash,
-            "Acme",
-            null);
+    private static ExpenseData SampleData() =>
+        new ExpenseData(new DateTime(2024, 2, 3), ExpenseCategory.Advertising, "Ads", 25m, PaymentMethod.Cash, "Agency", "note");
 }

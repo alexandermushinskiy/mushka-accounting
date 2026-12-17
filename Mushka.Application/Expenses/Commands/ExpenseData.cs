@@ -1,13 +1,14 @@
 using System;
-using Mushka.Domain.Entities;
+using Mushka.Domain.Finance.Expenses;
+using Mushka.Domain.SharedKernel.ValueObjects;
 
 namespace Mushka.Application.Expenses.Commands;
 
 public sealed record ExpenseData(
-    DateTime CreatedOn,
+    DateTime ExpenseDate,
     ExpenseCategory Category,
     string Purpose,
-    decimal Cost,
-    PaymentMethod CostMethod,
+    decimal Amount,
+    PaymentMethod PaymentMethod,
     string SupplierName,
     string Notes);

@@ -1,98 +1,83 @@
 using System;
 using System.Collections.Generic;
+using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
 using Mushka.Application.Providers;
-using Mushka.Domain.Entities;
-using Mushka.Domain.Extensibility.Repositories;
+using Mushka.Domain.Inventory.StockItems;
+using Mushka.Domain.Procurement.Supplies;
+using Mushka.Domain.SharedKernel.ValueObjects;
 using Xunit;
 
 namespace Mushka.Application.Tests.Providers;
 
 public class CostPriceProviderTests
 {
-    private readonly Mock<IOrderRepository> _orderRepository = new Mock<IOrderRepository>();
-    private readonly Mock<ISupplyRepository> _supplyRepository = new Mock<ISupplyRepository>();
+    private static readonly Sku TestSku = new Sku("SK-1");
+
+    private readonly Mock<ISupplyRepository> _supplyRepository;
+    private readonly Mock<IStockItemRepository> _stockItemRepository;
     private readonly CostPriceProvider _provider;
 
     public CostPriceProviderTests()
     {
-        _provider = new CostPriceProvider(_supplyRepository.Object, _orderRepository.Object);
+        _supplyRepository = new Mock<ISupplyRepository>();
+        _stockItemRepository = new Mock<IStockItemRepository>();
+        _provider = new CostPriceProvider(
+             _supplyRepository.Object,
+             _stockItemRepository.Object);
     }
 
     [Fact]
-    public async Task CalculateAsync_WhenNothingIsSold_UsesFirstSupplyCostPrice()
+    public async Task CalculateAsync_OrdersSuppliesByReceivedDate_AndUsesStockLevel()
     {
-        var productId = Guid.NewGuid();
-        Setup(productId, 0, new[] { Supply(productId, 10, 1.2m) });
+        // 10 @ 1.2 (older) and 13 @ 1.5 received; 13 units are in stock -> the 10 older units are gone
+        SetupSupplies(
+            Supply(new DateTime(2024, 2, 1), 13, 1.5m),
+            Supply(new DateTime(2024, 1, 1), 10, 1.2m));
+        SetupStock(13);
 
-        var actual = await _provider.CalculateAsync(productId, 1);
-
-        actual.Should().Be(1.2m);
-    }
-
-    [Fact]
-    public async Task CalculateAsync_WhenFirstSupplyIsSoldOut_UsesNextSupplyCostPrice()
-    {
-        var productId = Guid.NewGuid();
-        Setup(productId, 10, new[]
-        {
-            Supply(productId, 10, 1.2m),
-            Supply(productId, 13, 1.5m)
-        });
-
-        var actual = await _provider.CalculateAsync(productId, 1);
+        var actual = await _provider.CalculateAsync(TestSku, 1);
 
         actual.Should().Be(1.5m);
     }
 
     [Fact]
-    public async Task CalculateAsync_WhenQuantitySpansSupplies_AveragesCostPrices()
+    public async Task CalculateAsync_WhenSkuHasNoStockItem_TreatsEverythingAsSold_AndReturnsZero()
     {
-        var productId = Guid.NewGuid();
-        Setup(productId, 8, new[]
-        {
-            Supply(productId, 10, 1.2m),
-            Supply(productId, 13, 2.5m)
-        });
+        SetupSupplies(Supply(new DateTime(2024, 1, 1), 10, 1.2m));
+        _stockItemRepository
+            .Setup(repository => repository.GetBySkuAsync(TestSku, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => null);
 
-        var actual = await _provider.CalculateAsync(productId, 4);
+        var actual = await _provider.CalculateAsync(TestSku, 1);
 
-        actual.Should().Be(1.85m);
+        actual.Should().Be(0);
     }
 
-    [Fact]
-    public async Task CalculateAsync_IgnoresSuppliesForOtherProducts()
-    {
-        var productId = Guid.NewGuid();
-        Setup(productId, 2, new[]
-        {
-            Supply(productId, 10, 1.2m),
-            Supply(Guid.NewGuid(), 13, 12.7m)
-        });
-
-        var actual = await _provider.CalculateAsync(productId, 4);
-
-        actual.Should().Be(1.2m);
-    }
-
-    private void Setup(Guid productId, int soldCount, IEnumerable<SupplyProduct> supplies)
-    {
-        _orderRepository
-            .Setup(repository => repository.GetSoldProductCount(productId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(soldCount);
+    private void SetupSupplies(params Supply[] supplies) =>
         _supplyRepository
-            .Setup(repository => repository.GetByProductAsync(productId, It.IsAny<CancellationToken>()))
+            .Setup(repository => repository.GetListAsync(It.IsAny<Expression<Func<Supply, bool>>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(supplies);
+
+    private void SetupStock(int onHand)
+    {
+        var stockItem = new StockItem(Guid.NewGuid(), TestSku);
+        stockItem.Receive(new Quantity(onHand));
+        _stockItemRepository
+            .Setup(repository => repository.GetBySkuAsync(TestSku, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stockItem);
     }
 
-    private static SupplyProduct Supply(Guid productId, int quantity, decimal costPrice) =>
-        new SupplyProduct
-        {
-            ProductId = productId,
-            Quantity = quantity,
-            CostPrice = costPrice
-        };
+    private static Supply Supply(DateTime receivedDate, int quantity, decimal costPrice) =>
+        new Supply(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            null,
+            receivedDate,
+            receivedDate,
+            PaymentMethod.Cash,
+            new List<SupplyLine> { new SupplyLine(TestSku, new Quantity(quantity), new Money(costPrice), new Money(costPrice)) });
 }

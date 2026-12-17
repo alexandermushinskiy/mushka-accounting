@@ -1,174 +1,200 @@
 using System;
-using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
+using Mushka.Application.Abstractions;
 using Mushka.Application.Exceptions;
 using Mushka.Application.Products.Commands;
-using Mushka.Application.Products.Converters;
-using Mushka.Domain.Entities;
-using Mushka.Domain.Extensibility.Repositories;
-using Mushka.Domain.Strings;
+using Mushka.Domain.Catalog.Products;
+using Mushka.Domain.SharedKernel.Exceptions;
+using Mushka.Domain.SharedKernel.Providers;
+using Mushka.Domain.SharedKernel.ValueObjects;
 using Xunit;
 
 namespace Mushka.Application.Tests.Products.Commands;
 
 public class ProductCommandHandlerTests
 {
-    private readonly Mock<IStorage> _storage = new Mock<IStorage>();
-    private readonly Mock<IProductRepository> _productRepository = new Mock<IProductRepository>();
-    private readonly Mock<ICategoryRepository> _categoryRepository = new Mock<ICategoryRepository>();
-    private readonly Mock<ICreateProductConverter> _createConverter = new Mock<ICreateProductConverter>();
-    private readonly Mock<IUpdateProductConverter> _updateConverter = new Mock<IUpdateProductConverter>();
+    private readonly Mock<IUnitOfWork> _unitOfWork;
+    private readonly Mock<IProductRepository> _productRepository;
+    private readonly Mock<IGuidProvider> _guidProvider;
     private readonly ProductCommandHandler _handler;
 
     public ProductCommandHandlerTests()
     {
-        _storage.Setup(storage => storage.GetRepository<IProductRepository>()).Returns(_productRepository.Object);
-        _storage.Setup(storage => storage.GetRepository<ICategoryRepository>()).Returns(_categoryRepository.Object);
-        _storage.Setup(storage => storage.SaveAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
-        _handler = new ProductCommandHandler(_storage.Object, _createConverter.Object, _updateConverter.Object);
+        _unitOfWork = new Mock<IUnitOfWork>();
+        _productRepository = new Mock<IProductRepository>();
+        _guidProvider = new Mock<IGuidProvider>();
+        _guidProvider.Setup(provider => provider.NewGuid()).Returns(() => Guid.NewGuid());
+        _handler = new ProductCommandHandler(
+            _unitOfWork.Object,
+            _productRepository.Object,
+            _guidProvider.Object);
     }
 
     [Fact]
-    public async Task Create_WhenCategoryIsMissing_ThrowsNotFoundException()
+    public async Task Create_WhenSkuExists_ThrowsBusinessLogicException()
     {
-        var command = CreateCommand("SK-1");
-        SetupCategoryExists(false);
+        SetupSkuExists(true);
+
+        var exception = await Record.ExceptionAsync(() => _handler.Handle(CreateCommand("SK-1"), CancellationToken.None).AsTask());
+
+        exception.Should().BeOfType<BusinessLogicException>();
+        _productRepository.Verify(
+            repository => repository.InsertAsync(It.IsAny<Product>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Create_InsertsProductWithFirstVariantAndSaves()
+    {
+        SetupSkuExists(false);
+        Product inserted = null!;
+        _productRepository
+            .Setup(repository => repository.InsertAsync(It.IsAny<Product>(), It.IsAny<CancellationToken>()))
+            .Callback<Product, CancellationToken>((product, _) => inserted = product)
+            .Returns(Task.CompletedTask);
+
+        await _handler.Handle(CreateCommand("sk-1"), CancellationToken.None);
+
+        inserted.Should().NotBeNull();
+        inserted.Name.Should().Be("Socks");
+        inserted.Variants.Should().ContainSingle(variant => variant.Sku == new Sku("SK-1"));
+        _productRepository.Verify(
+            repository => repository.SkuExistsAsync(new Sku("SK-1"), null, It.IsAny<CancellationToken>()),
+            Times.Once);
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Update_WhenProductIsMissing_ThrowsEntityNotFoundException()
+    {
+        var command = UpdateCommand(Guid.NewGuid(), "SK-1", 10);
+        SetupProduct(command.Id, null);
 
         var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
 
-        exception.Should().BeOfType<NotFoundException>()
-            .Which.ErrorKey.Should().Be(ValidationErrors.CategoryNotFound);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Never);
+        exception.Should().BeOfType<EntityNotFoundException>();
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task Create_WhenVendorCodeExists_ThrowsBusinessRuleException()
+    public async Task Update_ChecksSkuIgnoringTheUpdatedProduct_AndAppliesChanges()
     {
-        var command = CreateCommand("SK-1");
-        SetupCategoryExists(true);
-        SetupVendorCodeExists(true);
-
-        var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
-
-        exception.Should().BeOfType<BusinessRuleException>()
-            .Which.ErrorKey.Should().Be(ValidationErrors.ProductWithVendorCodeExist);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Create_AddsProductAndSaves()
-    {
-        var command = CreateCommand("SK-1");
-        var product = new Product { VendorCode = "SK-1" };
-        SetupCategoryExists(true);
-        SetupVendorCodeExists(false);
-        _createConverter.Setup(converter => converter.ToProduct(command)).Returns(product);
+        var product = NewProductWithVariant("SK-1");
+        var command = UpdateCommand(product.Id, "sk-1", 12);
+        SetupProduct(product.Id, product);
+        SetupSkuExists(false);
 
         await _handler.Handle(command, CancellationToken.None);
 
-        _productRepository.Verify(repository => repository.Add(product), Times.Once);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _productRepository.Verify(
+            repository => repository.SkuExistsAsync(new Sku("SK-1"), product.Id, It.IsAny<CancellationToken>()),
+            Times.Once);
+        product.Name.Should().Be("Socks 2");
+        product.GetVariant(new Sku("SK-1")).Price.Value.Should().Be(12);
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task Update_WhenProductIsMissing_ThrowsNotFoundException()
+    public async Task Update_WhenSkuBelongsToAnotherProduct_ThrowsBeforeChangingAnything()
     {
-        var command = UpdateCommand(Guid.NewGuid(), "SK-1");
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(command.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Product)null);
+        var product = NewProductWithVariant("SK-1");
+        var command = UpdateCommand(product.Id, "SK-2", 12);
+        SetupProduct(product.Id, product);
+        SetupSkuExists(true);
 
         var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
 
-        exception.Should().BeOfType<NotFoundException>()
-            .Which.ErrorKey.Should().Be(ValidationErrors.ProductNotFound);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Never);
+        exception.Should().BeOfType<BusinessLogicException>();
+        product.Name.Should().Be("Socks");
+        product.Variants.Should().ContainSingle();
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task Update_WhenVendorCodeBelongsToAnotherProduct_ThrowsBusinessRuleException()
+    public async Task Archive_WhenProductIsMissing_ThrowsEntityNotFoundException()
     {
-        var command = UpdateCommand(Guid.NewGuid(), "SK-1");
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(command.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Product { Id = command.Id, Quantity = 4 });
-        SetupVendorCodeExists(true);
+        var command = new ArchiveProductCommand(Guid.NewGuid(), It.IsAny<string>());
+        SetupProduct(command.ProductId, null);
 
         var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
 
-        exception.Should().BeOfType<BusinessRuleException>()
-            .Which.ErrorKey.Should().Be(ValidationErrors.ProductWithVendorCodeExist);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Update_PreservesQuantity_AndSaves()
-    {
-        var command = UpdateCommand(Guid.NewGuid(), "SK-1");
-        var updated = new Product { Id = command.Id, Quantity = 0 };
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(command.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Product { Id = command.Id, Quantity = 7 });
-        SetupVendorCodeExists(false);
-        _updateConverter.Setup(converter => converter.ToProduct(command)).Returns(updated);
-
-        await _handler.Handle(command, CancellationToken.None);
-
-        updated.Quantity.Should().Be(7);
-        _productRepository.Verify(repository => repository.Update(updated), Times.Once);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task Delete_WhenProductIsMissing_ThrowsNotFoundException()
-    {
-        var command = new DeleteProductCommand(Guid.NewGuid());
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(command.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Product)null);
-
-        var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
-
-        exception.Should().BeOfType<NotFoundException>()
-            .Which.ErrorKey.Should().Be(ValidationErrors.ProductNotFound);
+        exception.Should().BeOfType<EntityNotFoundException>();
         _productRepository.Verify(repository => repository.Delete(It.IsAny<Product>()), Times.Never);
     }
 
     [Fact]
-    public async Task Delete_DeletesProductAndSaves()
+    public async Task Archive_ArchivesProductAndSaves_WithoutDeleting()
     {
-        var product = new Product { Id = Guid.NewGuid() };
-        var command = new DeleteProductCommand(product.Id);
-        _productRepository
-            .Setup(repository => repository.GetByIdAsync(command.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(product);
+        var product = NewProductWithVariant("SK-1");
+        var command = new ArchiveProductCommand(product.Id, "SK-1");
+        SetupProduct(product.Id, product);
 
         await _handler.Handle(command, CancellationToken.None);
 
-        _productRepository.Verify(repository => repository.Delete(product), Times.Once);
-        _storage.Verify(storage => storage.SaveAsync(It.IsAny<CancellationToken>()), Times.Once);
+        product.IsArchived.Should().BeTrue();
+        _productRepository.Verify(repository => repository.Delete(It.IsAny<Product>()), Times.Never);
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    private void SetupCategoryExists(bool exists)
+    [Fact]
+    public async Task ArchiveVariant_ArchivesOnlyThatVariant_AndSaves()
     {
-        _categoryRepository
-            .Setup(repository => repository.IsExistAsync(It.IsAny<Expression<Func<Category, bool>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(exists);
+        var product = NewProductWithVariant("SK-1");
+                product.AddHosieryVariant(Guid.NewGuid(), new Sku("SK-2"), new HosieryVariantDetails(new Size("L")), new Money(5));
+        SetupProduct(product.Id, product);
+
+        await _handler.Handle(new ArchiveProductCommand(product.Id, "SK-1"), CancellationToken.None);
+
+        product.GetVariant(new Sku("SK-1")).Status.Should().Be(VariantStatus.Archived);
+        product.GetVariant(new Sku("SK-2")).Status.Should().Be(VariantStatus.Active);
+        product.IsArchived.Should().BeFalse();
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    private void SetupVendorCodeExists(bool exists)
+    [Fact]
+    public async Task ArchiveVariant_WhenProductIsMissing_ThrowsEntityNotFoundException()
     {
+        var command = new ArchiveProductCommand(Guid.NewGuid(), It.IsAny<string>());
+        SetupProduct(command.ProductId, null);
+
+        var exception = await Record.ExceptionAsync(() => _handler.Handle(command, CancellationToken.None).AsTask());
+
+        exception.Should().BeOfType<EntityNotFoundException>();
+    }
+
+    [Fact]
+    public async Task RestoreVariant_RestoresVariant_AndSaves()
+    {
+        var product = NewProductWithVariant("SK-1");
+        product.Archive(new Sku("SK-1"));
+        SetupProduct(product.Id, product);
+
+        await _handler.Handle(new RestoreProductCommand(product.Id, "SK-1"), CancellationToken.None);
+
+        product.GetVariant(new Sku("SK-1")).Status.Should().Be(VariantStatus.Active);
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private static Product NewProductWithVariant(string sku) =>
+        Product.CreateHosiery(Guid.NewGuid(), "Socks", null, ProductType.Socks, new HosieryDetails(KnitType.Classic, 20), Guid.NewGuid(), new Sku(sku), new HosieryVariantDetails(new Size("M")), new Money(5));
+
+    private void SetupSkuExists(bool exists) =>
         _productRepository
-            .Setup(repository => repository.IsExistAsync(It.IsAny<Expression<Func<Product, bool>>>(), It.IsAny<CancellationToken>()))
+            .Setup(repository => repository.SkuExistsAsync(It.IsAny<Sku>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(exists);
-    }
 
-    private static CreateProductCommand CreateCommand(string vendorCode) =>
-        new CreateProductCommand(new ProductData("Socks", vendorCode, 10, Guid.NewGuid(), null, false));
+    private void SetupProduct(Guid id, Product? product) =>
+        _productRepository
+            .Setup(repository => repository.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(product);
 
-    private static UpdateProductCommand UpdateCommand(Guid id, string vendorCode) =>
-        new UpdateProductCommand(id, new ProductData("Socks", vendorCode, 10, Guid.NewGuid(), null, false));
+    private static CreateProductCommand CreateCommand(string sku) =>
+        new CreateProductCommand("Socks", null, ProductType.Socks, sku, 10, "M", KnitType.Classic, 20);
+
+    private static UpdateProductCommand UpdateCommand(Guid id, string sku, decimal price) =>
+        new UpdateProductCommand(id, "Socks 2", null, sku, price, "M", KnitType.Classic, 20);
 }

@@ -1,0 +1,8 @@
+﻿using Mushka.Domain.SharedKernel.ValueObjects;
+
+namespace Mushka.Domain.Sales.Orders;
+
+/// <summary>
+/// What and how many was sold: the minimum other contexts need about a line. No prices.
+/// </summary>
+public sealed record OrderLineSnapshot(Sku Sku, Quantity Quantity);

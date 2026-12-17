@@ -1,26 +1,28 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Mediator;
-using Mushka.Domain.Extensibility.Repositories;
+using Mushka.Domain.Sales.Orders;
 
 namespace Mushka.Application.Orders.Queries.ValidateNumber;
 
-public sealed class ValidateOrderNumberQueryHandler : IQueryHandler<ValidateOrderNumberQuery, ValidateOrderNumberReadModel>
+public sealed class ValidateOrderNumberQueryHandler : IQueryHandler<ValidateOrderNumberQuery, bool>
 {
     private readonly IOrderRepository _orderRepository;
 
-    public ValidateOrderNumberQueryHandler(IStorage storage)
+    public ValidateOrderNumberQueryHandler(IOrderRepository orderRepository)
     {
-        _orderRepository = storage.GetRepository<IOrderRepository>();
+        _orderRepository = orderRepository;
     }
 
-    public async ValueTask<ValidateOrderNumberReadModel> Handle(ValidateOrderNumberQuery query, CancellationToken cancellationToken)
+    public async ValueTask<bool> Handle(ValidateOrderNumberQuery query, CancellationToken cancellationToken)
     {
-        var exists = await _orderRepository.IsExistAsync(order => order.Number == query.OrderNumber, cancellationToken);
-
-        return new ValidateOrderNumberReadModel
+        // A blank number can't be a number of an order.
+        if (string.IsNullOrWhiteSpace(query.OrderNumber))
         {
-            IsValid = !exists
-        };
+            return false;
+        }
+
+        var exists = await _orderRepository.ExistsAsync(new OrderNumber(query.OrderNumber), cancellationToken);
+        return !exists;
     }
 }

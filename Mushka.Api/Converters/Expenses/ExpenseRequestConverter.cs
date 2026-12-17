@@ -1,7 +1,8 @@
 using System;
 using Mushka.Api.ClientModels.Expense;
 using Mushka.Application.Expenses.Commands;
-using Mushka.Domain.Entities;
+using Mushka.Domain.Finance.Expenses;
+using Mushka.Domain.SharedKernel.ValueObjects;
 
 namespace Mushka.Api.Converters.Expenses;
 
@@ -9,11 +10,11 @@ public sealed class ExpenseRequestConverter : IExpenseRequestConverter
 {
     public CreateExpenseCommand ToCreateCommand(CreateExpenseRequestModel request) =>
         new CreateExpenseCommand(ToExpense(
-            request.CreatedOn,
+            request.ExpenseDate,
             request.Category,
             request.Purpose,
-            request.Cost,
-            request.CostMethod,
+            request.Amount,
+            request.PaymentMethod,
             request.SupplierName,
             request.Notes));
 
@@ -21,21 +22,21 @@ public sealed class ExpenseRequestConverter : IExpenseRequestConverter
         new UpdateExpenseCommand(
             id,
             ToExpense(
-                request.CreatedOn,
+                request.ExpenseDate,
                 request.Category,
                 request.Purpose,
-                request.Cost,
-                request.CostMethod,
+                request.Amount,
+                request.PaymentMethod,
                 request.SupplierName,
                 request.Notes));
 
     private static ExpenseData ToExpense(
-        DateTime createdOn,
+        DateTime expenseDate,
         ExpenseCategory category,
         string purpose,
-        decimal cost,
-        PaymentMethod costMethod,
+        decimal amount,
+        PaymentMethod paymentMethod,
         string supplierName,
         string notes) =>
-        new ExpenseData(createdOn, category, purpose, cost, costMethod, supplierName, notes);
+        new ExpenseData(expenseDate, category, purpose, amount, paymentMethod, supplierName, notes);
 }

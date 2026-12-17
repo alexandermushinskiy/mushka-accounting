@@ -1,8 +1,8 @@
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
+using Mushka.Application.Abstractions;
 using Mushka.Application.Health.Queries.Ping;
-using Mushka.Domain.Extensibility.Repositories;
 using Xunit;
 
 namespace Mushka.Application.Tests.Health.Queries;

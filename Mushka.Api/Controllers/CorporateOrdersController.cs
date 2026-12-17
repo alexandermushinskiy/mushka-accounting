@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 using Mushka.Api.ClientModels.CorporateOrder;
 using Mushka.Api.Converters.CorporateOrders;
 using Mushka.Application.CorporateOrders.Commands;
-using Mushka.Application.CorporateOrders.Queries.Describe;
-using Mushka.Application.CorporateOrders.Queries.Search;
+using Mushka.Application.CorporateOrders.Queries.GetCorporateOrderDetails;
+using Mushka.Application.CorporateOrders.Queries.GetCorporateOrders;
 using Mushka.Application.CorporateOrders.Queries.ValidateNumber;
 
 namespace Mushka.Api.Controllers;
@@ -23,17 +23,17 @@ public class CorporateOrdersController : ControllerBase
         _corporateOrderRequestConverter = corporateOrderRequestConverter;
     }
 
-    [HttpPost("search")]
-    public async Task<IActionResult> Search(CancellationToken cancellationToken)
+    [HttpGet]
+    public async Task<IActionResult> Get(CancellationToken cancellationToken)
     {
-        var corporateOrders = await sender.Send(new SearchCorporateOrdersQuery(), cancellationToken);
+        var corporateOrders = await sender.Send(new GetCorporateOrdersQuery(), cancellationToken);
         return Ok(corporateOrders);
     }
 
-    [HttpGet("{id:guid}/describe")]
-    public async Task<IActionResult> Describe(Guid id, CancellationToken cancellationToken)
+    [HttpGet("{id:guid}/details")]
+    public async Task<IActionResult> GetDetails(Guid id, CancellationToken cancellationToken)
     {
-        var corporateOrder = await sender.Send(new DescribeCorporateOrderQuery(id), cancellationToken);
+        var corporateOrder = await sender.Send(new GetCorporateOrderDetailsQuery(id), cancellationToken);
         return Ok(corporateOrder);
     }
 

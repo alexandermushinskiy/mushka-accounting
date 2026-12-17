@@ -9,14 +9,17 @@ namespace Mushka.Api.Tests.Converters.Suppliers;
 
 public class SupplierRequestConverterTests
 {
-    private readonly SupplierRequestConverter _converter = new SupplierRequestConverter();
+    private readonly SupplierRequestConverter _converter;
+
+    public SupplierRequestConverterTests()
+    {
+        _converter = new SupplierRequestConverter();
+    }
 
     [Fact]
     public void ToCreateCommand_MapsRequest()
     {
-        var contactPersonId = Guid.NewGuid();
-        var paymentCardId = Guid.NewGuid();
-        var request = Request(contactPersonId, paymentCardId);
+        var request = Request();
 
         var command = _converter.ToCreateCommand(request);
 
@@ -26,10 +29,10 @@ public class SupplierRequestConverterTests
         command.Supplier.WebSite.Should().Be("https://acme.example");
         command.Supplier.Service.Should().Be("socks");
         command.Supplier.Notes.Should().Be("note");
-        command.ContactPersons.Should().ContainSingle()
-            .Which.Should().BeEquivalentTo(new { Id = (Guid?)contactPersonId, Name = "Ann", Email = "ann@example.com", Phones = "123" });
-        command.PaymentCards.Should().ContainSingle()
-            .Which.Should().BeEquivalentTo(new { Id = (Guid?)paymentCardId, Number = "1111", Owner = "Ann" });
+        command.Supplier.ContactPersons.Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(new { Name = "Ann", Email = "ann@example.com", Phones = "123" });
+        command.Supplier.PaymentCards.Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(new { Number = "1111", Owner = "Ann" });
     }
 
     [Fact]
@@ -58,11 +61,11 @@ public class SupplierRequestConverterTests
 
         var command = _converter.ToCreateCommand(request);
 
-        command.ContactPersons.Should().BeEmpty();
-        command.PaymentCards.Should().BeEmpty();
+        command.Supplier.ContactPersons.Should().BeEmpty();
+        command.Supplier.PaymentCards.Should().BeEmpty();
     }
 
-    private static CreateSupplierRequestModel Request(Guid? contactPersonId, Guid? paymentCardId) =>
+    private static CreateSupplierRequestModel Request() =>
         new CreateSupplierRequestModel
         {
             Supplier = new SupplierRequestModel
@@ -78,7 +81,6 @@ public class SupplierRequestConverterTests
             {
                 new ContactPersonRequestModel
                 {
-                    Id = contactPersonId,
                     Name = "Ann",
                     Email = "ann@example.com",
                     Phones = "123"
@@ -88,7 +90,6 @@ public class SupplierRequestConverterTests
             {
                 new PaymentCardRequestModel
                 {
-                    Id = paymentCardId,
                     Number = "1111",
                     Owner = "Ann"
                 }

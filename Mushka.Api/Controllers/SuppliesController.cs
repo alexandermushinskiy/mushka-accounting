@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 using Mushka.Api.ClientModels.Supply;
 using Mushka.Api.Converters.Supplies;
 using Mushka.Application.Supplies.Commands;
-using Mushka.Application.Supplies.Queries.Describe;
-using Mushka.Application.Supplies.Queries.Search;
+using Mushka.Application.Supplies.Queries.GetSupplyDetails;
+using Mushka.Application.Supplies.Queries.GetSupplies;
 
 namespace Mushka.Api.Controllers;
 
@@ -22,17 +22,17 @@ public class SuppliesController : ControllerBase
         _supplyRequestConverter = supplyRequestConverter;
     }
 
-    [HttpPost("search")]
-    public async Task<IActionResult> Search([FromBody] SearchSuppliesRequestModel request, CancellationToken cancellationToken)
+    [HttpGet]
+    public async Task<IActionResult> Get([FromQuery] SearchSuppliesRequestModel request, CancellationToken cancellationToken)
     {
-        var supplies = await sender.Send(new SearchSuppliesQuery(request.SearchKey, request.ProductId), cancellationToken);
+        var supplies = await sender.Send(new GetSuppliesQuery(request.SearchKey, request.ProductId), cancellationToken);
         return Ok(supplies);
     }
 
-    [HttpGet("{id:guid}/describe")]
-    public async Task<IActionResult> Describe(Guid id, CancellationToken cancellationToken)
+    [HttpGet("{id:guid}/details")]
+    public async Task<IActionResult> GetDetails(Guid id, CancellationToken cancellationToken)
     {
-        var supply = await sender.Send(new DescribeSupplyQuery(id), cancellationToken);
+        var supply = await sender.Send(new GetSupplyDetailsQuery(id), cancellationToken);
         return Ok(supply);
     }
 

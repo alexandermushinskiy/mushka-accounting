@@ -10,9 +10,9 @@ using Mushka.Api.ClientModels.Order;
 using Mushka.Api.Controllers;
 using Mushka.Api.Converters.Orders;
 using Mushka.Application.Orders.Commands;
-using Mushka.Application.Orders.Queries.Describe;
+using Mushka.Application.Orders.Queries.GetOrderDetails;
 using Mushka.Application.Orders.Queries.GetDefaultProducts;
-using Mushka.Application.Orders.Queries.Search;
+using Mushka.Application.Orders.Queries.GetOrders;
 using Mushka.Application.Orders.Queries.ValidateNumber;
 using Xunit;
 
@@ -20,27 +20,29 @@ namespace Mushka.Api.Tests.Controllers;
 
 public class OrdersControllerTests
 {
-    private readonly Mock<ISender> _sender = new Mock<ISender>();
-    private readonly Mock<IOrderRequestConverter> _converter = new Mock<IOrderRequestConverter>();
+    private readonly Mock<ISender> _sender;
+    private readonly Mock<IOrderRequestConverter> _converter;
     private readonly OrdersController _controller;
 
     public OrdersControllerTests()
     {
+        _sender = new Mock<ISender>();
+        _converter = new Mock<IOrderRequestConverter>();
         _controller = new OrdersController(_sender.Object, _converter.Object);
     }
 
     [Fact]
-    public async Task Search_SendsConvertedQuery_AndReturnsReadModel()
+    public async Task GetOrders_SendsConvertedQuery_AndReturnsReadModel()
     {
-        var request = new SearchOrdersRequestModel();
-        var query = new SearchOrdersQuery(null, null, null, 0, 10, null, null);
-        var readModel = new SearchOrdersReadModel { Total = 1 };
-        _converter.Setup(converter => converter.ToSearchQuery(request)).Returns(query);
+        var request = new GetOrderRequestModel();
+        var query = new GetOrdersQuery(null, null, null, 0, 10, null, null);
+        var readModel = new List<OrderListItemReadModel>();
+        _converter.Setup(converter => converter.ToGetOrdersQuery(request)).Returns(query);
         _sender
             .Setup(sender => sender.Send(query, It.IsAny<CancellationToken>()))
-            .Returns(new ValueTask<SearchOrdersReadModel>(readModel));
+            .Returns(new ValueTask<IReadOnlyCollection<OrderListItemReadModel>>(readModel));
 
-        var result = await _controller.Search(request, CancellationToken.None);
+        var result = await _controller.GetOrders(request, CancellationToken.None);
 
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
         ok.Value.Should().BeSameAs(readModel);
@@ -49,10 +51,10 @@ public class OrdersControllerTests
     [Fact]
     public async Task GetDefaultProducts_SendsQuery_AndReturnsReadModel()
     {
-        var readModel = new GetDefaultOrderProductsReadModel();
+        var readModel = new List<DefaultOrderProductReadModel>();
         _sender
             .Setup(sender => sender.Send(It.IsAny<GetDefaultOrderProductsQuery>(), It.IsAny<CancellationToken>()))
-            .Returns(new ValueTask<GetDefaultOrderProductsReadModel>(readModel));
+            .Returns(new ValueTask<IReadOnlyCollection<DefaultOrderProductReadModel>>(readModel));
 
         var result = await _controller.GetDefaultProducts(CancellationToken.None);
 
@@ -61,15 +63,16 @@ public class OrdersControllerTests
     }
 
     [Fact]
-    public async Task Describe_SendsQueryWithId_AndReturnsReadModel()
+    public async Task GetOrderDetails_SendsQueryWithId_AndReturnsReadModel()
     {
         var id = Guid.NewGuid();
-        var readModel = new DescribeOrderReadModel();
+        var readModel = new OrderDetailsReadModel(
+            id, "O-1", new DateTime(2024, 3, 1), 0, default, 0, 0, null, null, false, null, null, new List<OrderLineReadModel>());
         _sender
-            .Setup(sender => sender.Send(It.Is<DescribeOrderQuery>(query => query.Id == id), It.IsAny<CancellationToken>()))
-            .Returns(new ValueTask<DescribeOrderReadModel>(readModel));
+            .Setup(sender => sender.Send(It.Is<GetOrderDetailsQuery>(query => query.OrderId == id), It.IsAny<CancellationToken>()))
+            .Returns(new ValueTask<OrderDetailsReadModel>(readModel));
 
-        var result = await _controller.Describe(id, CancellationToken.None);
+        var result = await _controller.GetOrderDetails(id, CancellationToken.None);
 
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
         ok.Value.Should().BeSameAs(readModel);
@@ -79,7 +82,7 @@ public class OrdersControllerTests
     public async Task Post_SendsConvertedCommand_AndReturnsOk()
     {
         var request = new OrderRequestModel();
-        var command = new CreateOrderCommand(null, null, new List<OrderProductData>());
+        var command = new CreateOrderCommand(null);
         _converter.Setup(converter => converter.ToCreateCommand(request)).Returns(command);
         _sender
             .Setup(sender => sender.Send(command, It.IsAny<CancellationToken>()))
@@ -96,7 +99,7 @@ public class OrdersControllerTests
     {
         var id = Guid.NewGuid();
         var request = new OrderRequestModel();
-        var command = new UpdateOrderCommand(id, null, null, new List<OrderProductData>());
+        var command = new UpdateOrderCommand(id, null);
         _converter.Setup(converter => converter.ToUpdateCommand(id, request)).Returns(command);
         _sender
             .Setup(sender => sender.Send(command, It.IsAny<CancellationToken>()))
@@ -113,7 +116,7 @@ public class OrdersControllerTests
     {
         var id = Guid.NewGuid();
         _sender
-            .Setup(sender => sender.Send(It.Is<DeleteOrderCommand>(command => command.Id == id), It.IsAny<CancellationToken>()))
+            .Setup(sender => sender.Send(It.Is<DeleteOrderCommand>(command => command.OrderId == id), It.IsAny<CancellationToken>()))
             .Returns(new ValueTask<Unit>(Unit.Value));
 
         var result = await _controller.Delete(id, CancellationToken.None);
@@ -122,19 +125,19 @@ public class OrdersControllerTests
     }
 
     [Fact]
-    public async Task ValidateOrderNumber_SendsQuery_AndReturnsReadModel()
+    public async Task ValidateOrderNumber_SendsQuery_AndReturnsResult()
     {
         var request = new ValidateOrderNumberRequestModel { OrderNumber = "O-1" };
-        var readModel = new ValidateOrderNumberReadModel { IsValid = true };
+        var isValid = true;
         _sender
             .Setup(sender => sender.Send(
                 It.Is<ValidateOrderNumberQuery>(query => query.OrderNumber == "O-1"),
                 It.IsAny<CancellationToken>()))
-            .Returns(new ValueTask<ValidateOrderNumberReadModel>(readModel));
+            .Returns(new ValueTask<bool>(isValid));
 
         var result = await _controller.ValidateOrderNumber(request, CancellationToken.None);
 
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
-        ok.Value.Should().BeSameAs(readModel);
+        ok.Value.Should().Be(isValid);
     }
 }

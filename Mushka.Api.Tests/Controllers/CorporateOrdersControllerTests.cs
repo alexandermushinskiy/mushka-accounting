@@ -1,7 +1,4 @@
-using System;
 using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
 using FluentAssertions;
 using Mediator;
 using Microsoft.AspNetCore.Mvc;
@@ -10,10 +7,14 @@ using Mushka.Api.ClientModels.CorporateOrder;
 using Mushka.Api.Controllers;
 using Mushka.Api.Converters.CorporateOrders;
 using Mushka.Application.CorporateOrders.Commands;
-using Mushka.Application.CorporateOrders.Queries.Describe;
-using Mushka.Application.CorporateOrders.Queries.Search;
+using Mushka.Application.CorporateOrders.Queries.GetCorporateOrderDetails;
+using Mushka.Application.CorporateOrders.Queries.GetCorporateOrders;
 using Mushka.Application.CorporateOrders.Queries.ValidateNumber;
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Xunit;
+using Mushka.Domain.SharedKernel.ValueObjects;
 
 namespace Mushka.Api.Tests.Controllers;
 
@@ -29,29 +30,30 @@ public class CorporateOrdersControllerTests
     }
 
     [Fact]
-    public async Task Search_SendsQuery_AndReturnsReadModel()
+    public async Task GetCorporateOrders_SendsQuery_AndReturnsReadModel()
     {
-        var readModel = new SearchCorporateOrdersReadModel { Total = 1 };
+        var listItem = new CorporateOrderListItemReadModel(Guid.NewGuid(), DateTime.UtcNow, "CO-1", "Company name", "Address");
+        var readModel = new List<CorporateOrderListItemReadModel>([listItem]);
         _sender
-            .Setup(sender => sender.Send(It.IsAny<SearchCorporateOrdersQuery>(), It.IsAny<CancellationToken>()))
-            .Returns(new ValueTask<SearchCorporateOrdersReadModel>(readModel));
+            .Setup(sender => sender.Send(It.IsAny<GetCorporateOrdersQuery>(), It.IsAny<CancellationToken>()))
+            .Returns(new ValueTask<IEnumerable<CorporateOrderListItemReadModel>>(readModel));
 
-        var result = await _controller.Search(CancellationToken.None);
+        var result = await _controller.Get(CancellationToken.None);
 
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
         ok.Value.Should().BeSameAs(readModel);
     }
 
     [Fact]
-    public async Task Describe_SendsQueryWithId_AndReturnsReadModel()
+    public async Task GetDetails_SendsQueryWithId_AndReturnsReadModel()
     {
         var id = Guid.NewGuid();
-        var readModel = new DescribeCorporateOrderReadModel();
+        var readModel = new CorporateOrderDetailsReadModel(Guid.NewGuid(), DateTime.UtcNow, "CO-1", 1, PaymentMethod.Cash, null, null, null, null, null, 1, null, null, "Acme", null, null, null, null, new List<CorporateOrderLineReadModel>());
         _sender
-            .Setup(sender => sender.Send(It.Is<DescribeCorporateOrderQuery>(query => query.Id == id), It.IsAny<CancellationToken>()))
-            .Returns(new ValueTask<DescribeCorporateOrderReadModel>(readModel));
+            .Setup(sender => sender.Send(It.Is<GetCorporateOrderDetailsQuery>(query => query.Id == id), It.IsAny<CancellationToken>()))
+            .Returns(new ValueTask<CorporateOrderDetailsReadModel>(readModel));
 
-        var result = await _controller.Describe(id, CancellationToken.None);
+        var result = await _controller.GetDetails(id, CancellationToken.None);
 
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
         ok.Value.Should().BeSameAs(readModel);
@@ -61,7 +63,7 @@ public class CorporateOrdersControllerTests
     public async Task Post_SendsConvertedCommand_AndReturnsOk()
     {
         var request = new CorporateOrderRequestModel();
-        var command = new CreateCorporateOrderCommand(null, new List<CorporateOrderProductData>());
+        var command = new CreateCorporateOrderCommand(null);
         _converter.Setup(converter => converter.ToCreateCommand(request)).Returns(command);
         _sender
             .Setup(sender => sender.Send(command, It.IsAny<CancellationToken>()))
@@ -78,7 +80,7 @@ public class CorporateOrdersControllerTests
     {
         var id = Guid.NewGuid();
         var request = new CorporateOrderRequestModel();
-        var command = new UpdateCorporateOrderCommand(id, null, new List<CorporateOrderProductData>());
+        var command = new UpdateCorporateOrderCommand(id, null);
         _converter.Setup(converter => converter.ToUpdateCommand(id, request)).Returns(command);
         _sender
             .Setup(sender => sender.Send(command, It.IsAny<CancellationToken>()))
@@ -107,16 +109,15 @@ public class CorporateOrdersControllerTests
     public async Task ValidateOrderNumber_SendsQuery_AndReturnsReadModel()
     {
         var request = new ValidateCorporateOrderNumberRequestModel { OrderNumber = "CO-1" };
-        var readModel = new ValidateCorporateOrderNumberReadModel { IsValid = true };
         _sender
             .Setup(sender => sender.Send(
                 It.Is<ValidateCorporateOrderNumberQuery>(query => query.OrderNumber == "CO-1"),
                 It.IsAny<CancellationToken>()))
-            .Returns(new ValueTask<ValidateCorporateOrderNumberReadModel>(readModel));
+            .Returns(new ValueTask<bool>(true));
 
         var result = await _controller.ValidateOrderNumber(request, CancellationToken.None);
 
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
-        ok.Value.Should().BeSameAs(readModel);
+        ok.Value.Should().Be(true);
     }
 }

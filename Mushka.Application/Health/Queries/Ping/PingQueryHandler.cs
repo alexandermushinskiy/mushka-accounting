@@ -1,7 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Mediator;
-using Mushka.Domain.Extensibility.Repositories;
+using Mushka.Application.Abstractions;
 
 namespace Mushka.Application.Health.Queries.Ping;
 

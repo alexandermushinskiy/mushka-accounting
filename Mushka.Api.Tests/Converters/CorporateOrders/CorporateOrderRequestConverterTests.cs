@@ -2,7 +2,7 @@ using System;
 using FluentAssertions;
 using Mushka.Api.ClientModels.CorporateOrder;
 using Mushka.Api.Converters.CorporateOrders;
-using Mushka.Domain.Entities;
+using Mushka.Domain.SharedKernel.ValueObjects;
 using Xunit;
 
 namespace Mushka.Api.Tests.Converters.CorporateOrders;
@@ -36,7 +36,7 @@ public class CorporateOrderRequestConverterTests
         command.Order.Phone.Should().Be("123");
         command.Order.Email.Should().Be("ann@example.com");
         command.Order.Notes.Should().Be("note");
-        command.Products.Should().ContainSingle()
+        command.Order.Lines.Should().ContainSingle()
             .Which.Should().BeEquivalentTo(new { Name = "Socks", Quantity = 3, UnitPrice = 40m, CostPrice = 15m });
     }
 
@@ -50,7 +50,7 @@ public class CorporateOrderRequestConverterTests
 
         command.Id.Should().Be(id);
         command.Order.OrderNumber.Should().Be("CO-1");
-        command.Products.Should().ContainSingle();
+        command.Order.Lines.Should().ContainSingle();
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public class CorporateOrderRequestConverterTests
 
         var command = _converter.ToCreateCommand(request);
 
-        command.Products.Should().BeEmpty();
+        command.Order.Lines.Should().BeEmpty();
     }
 
     private static CorporateOrderRequestModel Request(DateTime createdOn) =>

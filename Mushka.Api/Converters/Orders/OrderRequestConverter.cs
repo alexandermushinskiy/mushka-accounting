@@ -3,55 +3,56 @@ using System.Collections.Generic;
 using System.Linq;
 using Mushka.Api.ClientModels.Order;
 using Mushka.Application.Orders.Commands;
-using Mushka.Application.Orders.Queries.Search;
+using Mushka.Application.Orders.Queries.GetOrders;
 
 namespace Mushka.Api.Converters.Orders;
 
 public sealed class OrderRequestConverter : IOrderRequestConverter
 {
-    public SearchOrdersQuery ToSearchQuery(SearchOrdersRequestModel request) =>
-        new SearchOrdersQuery(
-            request.Query?.Customer?.Name?.Like,
-            request.Query?.Order?.OrderDate?.From,
-            request.Query?.Order?.OrderDate?.To,
-            request.Navigation.Page.From,
-            request.Navigation.Page.Size,
-            request.Navigation.Sort.Key,
-            request.Navigation.Sort.Order);
+    public GetOrdersQuery ToGetOrdersQuery(GetOrderRequestModel request) =>
+        new GetOrdersQuery(
+            request.CustomerName,
+            request.OrderDateFrom,
+            request.OrderDateTo,
+            request.Page,
+            request.PageSize,
+            request.SortBy,
+            request.SortDirection == SortDirection.Asc ? "asc" : "desc");
 
     public CreateOrderCommand ToCreateCommand(OrderRequestModel request) =>
-        new CreateOrderCommand(ToOrder(request), ToCustomer(request.Customer), ToProducts(request.Products));
+        new CreateOrderCommand(ToOrder(request));
 
     public UpdateOrderCommand ToUpdateCommand(Guid id, OrderRequestModel request) =>
-        new UpdateOrderCommand(id, ToOrder(request), ToCustomer(request.Customer), ToProducts(request.Products));
+        new UpdateOrderCommand(id, ToOrder(request));
 
     private static OrderData ToOrder(OrderRequestModel request) =>
         new OrderData(
             request.Number,
             request.OrderDate,
-            request.Cost,
             request.CostMethod,
             request.Discount,
-            request.Profit,
             request.Region,
             request.City,
             request.IsWholesale,
-            request.Notes);
+            request.Notes,
+            ToCustomer(request.Customer),
+            ToLines(request.Products));
 
     private static OrderCustomerData ToCustomer(OrderCustomerRequestModel customer) =>
         new OrderCustomerData(
-            customer.Id,
             customer.FirstName,
             customer.LastName,
             customer.Phone,
             customer.Email);
 
-    private static IReadOnlyList<OrderProductData> ToProducts(IEnumerable<OrderProductRequestModel> products) =>
+    private static IReadOnlyList<OrderLineData> ToLines(IEnumerable<OrderProductRequestModel> products) =>
         (products ?? Enumerable.Empty<OrderProductRequestModel>())
-            .Select(product => new OrderProductData(
-                product.ProductId,
+            .Select(product => new OrderLineData(
+                product.Sku,
                 product.Quantity,
                 product.UnitPrice,
                 product.CostPrice))
             .ToList();
 }
+
+

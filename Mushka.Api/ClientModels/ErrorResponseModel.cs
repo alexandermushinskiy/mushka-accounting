@@ -4,5 +4,5 @@ namespace Mushka.Api.ClientModels;
 
 public class ErrorResponseModel
 {
-    public IEnumerable<string> Errors { get; set; }
+    public IEnumerable<ErrorModel> Errors { get; set; }
 }

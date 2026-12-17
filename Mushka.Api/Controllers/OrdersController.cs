@@ -1,15 +1,14 @@
-using System;
-using System.Threading;
-using System.Threading.Tasks;
 using Mediator;
 using Microsoft.AspNetCore.Mvc;
 using Mushka.Api.ClientModels.Order;
 using Mushka.Api.Converters.Orders;
 using Mushka.Application.Orders.Commands;
-using Mushka.Application.Orders.Queries.Describe;
 using Mushka.Application.Orders.Queries.GetDefaultProducts;
-using Mushka.Application.Orders.Queries.Search;
+using Mushka.Application.Orders.Queries.GetOrderDetails;
 using Mushka.Application.Orders.Queries.ValidateNumber;
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Mushka.Api.Controllers;
 
@@ -24,11 +23,19 @@ public class OrdersController : ControllerBase
         _orderRequestConverter = orderRequestConverter;
     }
 
-    [HttpPost("search")]
-    public async Task<IActionResult> Search([FromBody] SearchOrdersRequestModel request, CancellationToken cancellationToken)
+    [HttpGet]
+    public async Task<IActionResult> GetOrders([FromQuery] GetOrderRequestModel request, CancellationToken cancellationToken)
     {
-        var orders = await sender.Send(_orderRequestConverter.ToSearchQuery(request), cancellationToken);
+        var query = _orderRequestConverter.ToGetOrdersQuery(request);
+        var orders = await sender.Send(query, cancellationToken);
         return Ok(orders);
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<IActionResult> GetOrderDetails(Guid id, CancellationToken cancellationToken)
+    {
+        var order = await sender.Send(new GetOrderDetailsQuery(id), cancellationToken);
+        return Ok(order);
     }
 
     [HttpGet("default-products")]
@@ -36,13 +43,6 @@ public class OrdersController : ControllerBase
     {
         var products = await sender.Send(new GetDefaultOrderProductsQuery(), cancellationToken);
         return Ok(products);
-    }
-
-    [HttpGet("{id:guid}/describe")]
-    public async Task<IActionResult> Describe(Guid id, CancellationToken cancellationToken)
-    {
-        var order = await sender.Send(new DescribeOrderQuery(id), cancellationToken);
-        return Ok(order);
     }
 
     [HttpPost]

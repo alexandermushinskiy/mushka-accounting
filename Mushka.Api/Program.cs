@@ -1,13 +1,13 @@
-using Mediator;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Mushka.Api.Extentions;
+using Mushka.Api.Extensions;
 using Mushka.Api.Filters;
-using Mushka.Application.Behaviors;
-using Mushka.Application.Extentions;
-using Mushka.Core.Extentions;
-using Mushka.Infrastructure.DataAccess.Extentions;
+using Mushka.Application.Extensions;
+using Mushka.Infrastructure.Database.Extensions;
+using Mushka.Infrastructure.Events;
+using Mushka.Infrastructure.Extensions;
 using Newtonsoft.Json.Serialization;
 using NLog.Web;
 
@@ -18,9 +18,9 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseNLog();
 
 builder.Services
-    .AddCore()
     .AddApplication()
-    .AddInfrastructure(builder.Configuration)
+    // TODO: Rename after migration to new database
+    .ConfigureNewInfrastructure(builder.Configuration.GetConnectionString("MushkaDb"))
     .AddApi();
 
 builder.Services
@@ -52,6 +52,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c => c.CustomSchemaIds(type => type.FullName?.Replace("+", ".")));
 
 var app = builder.Build();
+InitializeApplication(app);
 
 if (app.Environment.IsDevelopment())
 {
@@ -70,3 +71,9 @@ app.UseCors(CorsPolicyName);
 app.MapControllers();
 
 app.Run();
+
+static void InitializeApplication(WebApplication app)
+{
+    using IServiceScope scope = app.Services.CreateScope();
+    scope.MigrateDatabase();
+}

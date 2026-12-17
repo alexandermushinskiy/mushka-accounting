@@ -3,45 +3,44 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Mediator;
-using Mushka.Domain.Dto;
 using Mushka.Application.Analytics.Providers;
-using Mushka.Core.Extensibility.Providers;
-using Mushka.Domain.Extensibility.Repositories;
+using Mushka.Domain.Sales.Orders;
+using Mushka.Domain.SharedKernel.Providers;
 
 namespace Mushka.Application.Analytics.Queries.GetOrdersCount;
 
-public sealed class GetOrdersCountQueryHandler : IQueryHandler<GetOrdersCountQuery, OrdersCountReadModel>
+public sealed class GetOrdersCountQueryHandler : IQueryHandler<GetOrdersCountQuery, IReadOnlyCollection<OrdersCountItemReadModel>>
 {
-    private readonly IAnalyticsRepository _analyticsRepository;
+    private readonly IOrderRepository _orderRepository;
     private readonly IDateTimeProvider _dateTimeProvider;
     private readonly IAnalyticsPeriodProvider _analyticsPeriodProvider;
 
     public GetOrdersCountQueryHandler(
-        IStorage storage,
+        IOrderRepository orderRepository,
         IDateTimeProvider dateTimeProvider,
         IAnalyticsPeriodProvider analyticsPeriodProvider)
     {
-        _analyticsRepository = storage.GetRepository<IAnalyticsRepository>();
+        _orderRepository = orderRepository;
         _dateTimeProvider = dateTimeProvider;
         _analyticsPeriodProvider = analyticsPeriodProvider;
     }
 
-    public async ValueTask<OrdersCountReadModel> Handle(GetOrdersCountQuery query, CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyCollection<OrdersCountItemReadModel>> Handle(GetOrdersCountQuery query, CancellationToken cancellationToken)
     {
         var limitDate = _analyticsPeriodProvider.StartOfWindow(_dateTimeProvider.GetNow(), query.Period);
-        var orders = await _analyticsRepository.GetOrdersCount(limitDate, cancellationToken);
+        var orders = await _orderRepository.GetListAsync(order => order.OrderDate > limitDate, cancellationToken);
 
-        var readModel = ToReadModel(orders);
-        return readModel;
-    }
-
-    private static OrdersCountReadModel ToReadModel(IEnumerable<OrdersCount> orders) =>
-        new OrdersCountReadModel
-        {
-            Data = orders.Select(order => new OrdersCountItemReadModel
+        var items = orders
+            .GroupBy(order => new { order.OrderDate.Year, order.OrderDate.Month })
+            .Select(group => 
             {
-                CreatedOn = order.CreatedOn,
-                Quantity = order.Quantity
-            }).ToList()
-        };
+                var createdOn = new System.DateTime(group.Key.Year, group.Key.Month, 1);
+                var quantity = group.Count();
+                return new OrdersCountItemReadModel(createdOn, quantity);
+            })
+            .OrderBy(item => item.CreatedOn)
+            .ToList();
+
+        return items;
+    }
 }

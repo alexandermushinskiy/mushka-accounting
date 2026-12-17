@@ -1,140 +1,113 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Mediator;
+using Mushka.Application.Abstractions;
 using Mushka.Application.Exceptions;
-using Mushka.Application.Exhibitions.Converters;
-using Mushka.Domain.Comparers;
-using Mushka.Domain.Extensibility.Repositories;
-using Mushka.Domain.Strings;
+using Mushka.Domain.Sales.Exhibitions;
+using Mushka.Domain.SharedKernel.Providers;
+using Mushka.Domain.SharedKernel.ValueObjects;
 
 namespace Mushka.Application.Exhibitions.Commands;
 
+/// <summary>
+/// Handles commands related to exhibitions, including create, update, and delete operations.
+/// </summary>
 public sealed class ExhibitionCommandHandler :
     ICommandHandler<CreateExhibitionCommand>,
     ICommandHandler<UpdateExhibitionCommand>,
     ICommandHandler<DeleteExhibitionCommand>
 {
-    private readonly IStorage _storage;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly IExhibitionRepository _exhibitionRepository;
-    private readonly IProductRepository _productRepository;
-    private readonly ICreateExhibitionConverter _createExhibitionConverter;
-    private readonly IUpdateExhibitionConverter _updateExhibitionConverter;
+    private readonly IGuidProvider _guidProvider;
 
     public ExhibitionCommandHandler(
-        IStorage storage,
-        ICreateExhibitionConverter createExhibitionConverter,
-        IUpdateExhibitionConverter updateExhibitionConverter)
+        IUnitOfWork unitOfWork,
+        IExhibitionRepository exhibitionRepository,
+        IGuidProvider guidProvider)
     {
-        _storage = storage;
-        _exhibitionRepository = storage.GetRepository<IExhibitionRepository>();
-        _productRepository = storage.GetRepository<IProductRepository>();
-        _createExhibitionConverter = createExhibitionConverter;
-        _updateExhibitionConverter = updateExhibitionConverter;
+        _unitOfWork = unitOfWork;
+        _exhibitionRepository = exhibitionRepository;
+        _guidProvider = guidProvider;
     }
 
     public async ValueTask<Unit> Handle(CreateExhibitionCommand command, CancellationToken cancellationToken)
     {
-        var exhibition = _createExhibitionConverter.ToExhibition(command);
+        var data = command.Exhibition;
+        var lines = ConvertToLines(data.Lines);
 
-        foreach (var exhibitionProduct in exhibition.Products)
-        {
-            var storedProduct = await _productRepository.GetByIdAsync(exhibitionProduct.ProductId, cancellationToken);
+        var exhibition = new Exhibition(
+            _guidProvider.NewGuid(),
+            data.Name,
+            data.FromDate,
+            data.ToDate,
+            data.City,
+            lines,
+            ConvertToPayment(data.ParticipationCost),
+            ConvertToPayment(data.AccommodationCost),
+            ConvertToPayment(data.FareCost),
+            data.Notes);
 
-            if (storedProduct == null)
-            {
-                throw new NotFoundException(ValidationErrors.ExhibitionNotFound);
-            }
-
-            if (storedProduct.Quantity < exhibitionProduct.Quantity)
-            {
-                throw new BusinessRuleException(ValidationErrors.ProductNotEnoughInStock);
-            }
-
-            storedProduct.Quantity -= exhibitionProduct.Quantity;
-            _productRepository.Update(storedProduct);
-        }
-
-        _exhibitionRepository.Add(exhibition);
-        await _storage.SaveAsync(cancellationToken);
+        await _exhibitionRepository.InsertAsync(exhibition, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Unit.Value;
     }
 
     public async ValueTask<Unit> Handle(UpdateExhibitionCommand command, CancellationToken cancellationToken)
     {
-        var storedExhibition = await _exhibitionRepository.GetByIdAsync(command.Id, cancellationToken);
+        var exhibition = await GetExhibition(command.Id, cancellationToken);
 
-        if (storedExhibition == null)
-        {
-            throw new NotFoundException(ValidationErrors.ExhibitionNotFound);
-        }
+        var data = command.Exhibition;
+        var lines = ConvertToLines(data.Lines);
 
-        var exhibition = _updateExhibitionConverter.ToExhibition(command);
+        exhibition.Update(
+            data.Name,
+            data.FromDate,
+            data.ToDate,
+            data.City,
+            lines,
+            ConvertToPayment(data.ParticipationCost),
+            ConvertToPayment(data.AccommodationCost),
+            ConvertToPayment(data.FareCost),
+            data.Notes);
 
-        foreach (var exhibitionProduct in exhibition.Products)
-        {
-            var storedProduct = await _productRepository.GetByIdAsync(exhibitionProduct.ProductId, cancellationToken);
-
-            if (storedProduct == null)
-            {
-                throw new NotFoundException(ValidationErrors.ProductNotFound);
-            }
-
-            var storedOrderQuantity = storedExhibition.Products
-                .FirstOrDefault(product => product.ProductId == storedProduct.Id)?.Quantity ?? 0;
-
-            if (storedOrderQuantity != exhibitionProduct.Quantity)
-            {
-                storedProduct.Quantity = storedProduct.Quantity + storedOrderQuantity - exhibitionProduct.Quantity;
-                _productRepository.Update(storedProduct);
-            }
-        }
-
-        foreach (var removedProduct in storedExhibition.Products.Except(exhibition.Products, new ExhibitionProductComparer()))
-        {
-            var storedProduct = await _productRepository.GetByIdAsync(removedProduct.ProductId, cancellationToken);
-
-            if (storedProduct == null)
-            {
-                throw new NotFoundException(ValidationErrors.ProductNotFound);
-            }
-
-            storedProduct.Quantity += removedProduct.Quantity;
-            _productRepository.Update(storedProduct);
-        }
-
-        _exhibitionRepository.Update(exhibition);
-        await _storage.SaveAsync(cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Unit.Value;
     }
 
     public async ValueTask<Unit> Handle(DeleteExhibitionCommand command, CancellationToken cancellationToken)
     {
-        var exhibition = await _exhibitionRepository.GetByIdAsync(command.Id, cancellationToken);
-
-        if (exhibition == null)
-        {
-            throw new NotFoundException(ValidationErrors.ExhibitionNotFound);
-        }
-
-        foreach (var exhibitionProduct in exhibition.Products)
-        {
-            var storedProduct = await _productRepository.GetByIdAsync(exhibitionProduct.ProductId, cancellationToken);
-
-            if (storedProduct == null)
-            {
-                throw new NotFoundException(ValidationErrors.ProductNotFound);
-            }
-
-            storedProduct.Quantity += exhibitionProduct.Quantity;
-            _productRepository.Update(storedProduct);
-        }
+        var exhibition = await GetExhibition(command.ExhibitionId, cancellationToken);
+        exhibition.Delete();
 
         _exhibitionRepository.Delete(exhibition);
-        await _storage.SaveAsync(cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Unit.Value;
     }
+
+    private async Task<Exhibition> GetExhibition(Guid exhibitionId, CancellationToken cancellationToken)
+    {
+        var exhibition = await _exhibitionRepository.GetByIdAsync(exhibitionId, cancellationToken);
+        EntityNotFoundException.ThrowIfNull(exhibition, ExhibitionErrors.ExhibitionNotFound);
+        return exhibition!;
+    }
+
+    private static List<ExhibitionLine> ConvertToLines(IEnumerable<ExhibitionLineData> lines) =>
+        (lines ?? Enumerable.Empty<ExhibitionLineData>())
+            .Select(line => new ExhibitionLine(new Sku(line.Sku),
+                new Quantity(line.Quantity),
+                new Money(line.UnitPrice),
+                new Money(line.CostPrice)))
+            .ToList();
+
+    private static Payment? ConvertToPayment(PaymentData? payment) =>
+        payment == null
+            ? null
+            : new Payment(new Money(payment.Amount), payment.Method);
 }

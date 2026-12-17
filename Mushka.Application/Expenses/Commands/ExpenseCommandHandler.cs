@@ -1,10 +1,12 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Mediator;
+using Mushka.Application.Abstractions;
 using Mushka.Application.Exceptions;
-using Mushka.Application.Expenses.Converters;
-using Mushka.Domain.Extensibility.Repositories;
-using Mushka.Domain.Strings;
+using Mushka.Domain.Finance.Expenses;
+using Mushka.Domain.SharedKernel.Providers;
+using Mushka.Domain.SharedKernel.ValueObjects;
 
 namespace Mushka.Application.Expenses.Commands;
 
@@ -13,57 +15,73 @@ public sealed class ExpenseCommandHandler :
     ICommandHandler<UpdateExpenseCommand>,
     ICommandHandler<DeleteExpenseCommand>
 {
-    private readonly IStorage _storage;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly IExpenseRepository _expenseRepository;
-    private readonly ICreateExpenseConverter _createExpenseConverter;
-    private readonly IUpdateExpenseConverter _updateExpenseConverter;
+    private readonly IGuidProvider _guidProvider;
 
     public ExpenseCommandHandler(
-        IStorage storage,
-        ICreateExpenseConverter createExpenseConverter,
-        IUpdateExpenseConverter updateExpenseConverter)
+        IUnitOfWork unitOfWork,
+        IExpenseRepository expenseRepository,
+        IGuidProvider guidProvider)
     {
-        _storage = storage;
-        _expenseRepository = storage.GetRepository<IExpenseRepository>();
-        _createExpenseConverter = createExpenseConverter;
-        _updateExpenseConverter = updateExpenseConverter;
+        _unitOfWork = unitOfWork;
+        _expenseRepository = expenseRepository;
+        _guidProvider = guidProvider;
     }
 
     public async ValueTask<Unit> Handle(CreateExpenseCommand command, CancellationToken cancellationToken)
     {
-        _expenseRepository.Add(_createExpenseConverter.ToExpense(command));
-        await _storage.SaveAsync(cancellationToken);
+        var data = command.Expense;
+
+        var expense = new Expense(
+            _guidProvider.NewGuid(),
+            data.ExpenseDate,
+            data.Category,
+            data.Purpose,
+            new Money(data.Amount),
+            data.PaymentMethod,
+            data.SupplierName,
+            data.Notes);
+
+        await _expenseRepository.InsertAsync(expense, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Unit.Value;
     }
 
     public async ValueTask<Unit> Handle(UpdateExpenseCommand command, CancellationToken cancellationToken)
     {
-        var expenseToUpdate = await _expenseRepository.GetByIdAsync(command.Id, cancellationToken);
+        var expense = await GetExpense(command.Id, cancellationToken);
+        var data = command.Expense;
 
-        if (expenseToUpdate == null)
-        {
-            throw new NotFoundException(ValidationErrors.ExpenseNotFound);
-        }
+        expense.Update(
+            data.ExpenseDate,
+            data.Category,
+            data.Purpose,
+            new Money(data.Amount),
+            data.PaymentMethod,
+            data.SupplierName,
+            data.Notes);
 
-        _expenseRepository.Update(_updateExpenseConverter.ToExpense(command));
-        await _storage.SaveAsync(cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Unit.Value;
     }
 
     public async ValueTask<Unit> Handle(DeleteExpenseCommand command, CancellationToken cancellationToken)
     {
-        var expense = await _expenseRepository.GetByIdAsync(command.Id, cancellationToken);
-
-        if (expense == null)
-        {
-            throw new NotFoundException(ValidationErrors.ExpenseNotFound);
-        }
+        var expense = await GetExpense(command.Id, cancellationToken);
 
         _expenseRepository.Delete(expense);
-        await _storage.SaveAsync(cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Unit.Value;
+    }
+
+    private async Task<Expense> GetExpense(Guid expenseId, CancellationToken cancellationToken)
+    {
+        var expense = await _expenseRepository.GetByIdAsync(expenseId, cancellationToken);
+        EntityNotFoundException.ThrowIfNull(expense, ExpenseErrors.ExpenseNotFound);
+        return expense!;
     }
 }

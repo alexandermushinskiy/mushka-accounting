@@ -3,4 +3,4 @@ using Mediator;
 
 namespace Mushka.Application.Orders.Commands;
 
-public sealed record DeleteOrderCommand(Guid Id) : ICommand;
+public sealed record DeleteOrderCommand(Guid OrderId) : ICommand;

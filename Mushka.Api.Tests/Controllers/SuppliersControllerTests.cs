@@ -11,7 +11,7 @@ using Mushka.Api.Controllers;
 using Mushka.Api.Converters.Suppliers;
 using Mushka.Application.Suppliers.Commands;
 using Mushka.Application.Suppliers.Queries.Describe;
-using Mushka.Application.Suppliers.Queries.Search;
+using Mushka.Application.Suppliers.Queries.GetSuppliers;
 using Xunit;
 
 namespace Mushka.Api.Tests.Controllers;
@@ -28,29 +28,29 @@ public class SuppliersControllerTests
     }
 
     [Fact]
-    public async Task Search_SendsQuery_AndReturnsReadModel()
+    public async Task Get_SendsQuery_AndReturnsReadModel()
     {
-        var readModel = new SearchSuppliersReadModel { Total = 1 };
+        var readModel = (IReadOnlyList<SupplierListItemReadModel>)new List<SupplierListItemReadModel>();
         _sender
-            .Setup(sender => sender.Send(It.IsAny<SearchSuppliersQuery>(), It.IsAny<CancellationToken>()))
-            .Returns(new ValueTask<SearchSuppliersReadModel>(readModel));
+            .Setup(sender => sender.Send(It.IsAny<GetSuppliersQuery>(), It.IsAny<CancellationToken>()))
+            .Returns(new ValueTask<IReadOnlyList<SupplierListItemReadModel>>(readModel));
 
-        var result = await _controller.Search(CancellationToken.None);
+        var result = await _controller.Get(CancellationToken.None);
 
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
         ok.Value.Should().BeSameAs(readModel);
     }
 
     [Fact]
-    public async Task Describe_SendsQueryWithId_AndReturnsReadModel()
+    public async Task GetDetails_SendsQueryWithId_AndReturnsReadModel()
     {
         var id = Guid.NewGuid();
-        var readModel = new DescribeSupplierReadModel();
+        var readModel = new SupplierDetailsReadModel(Guid.NewGuid(), "Acme", null, null, null, null, null, 0, [], []);
         _sender
-            .Setup(sender => sender.Send(It.Is<DescribeSupplierQuery>(query => query.Id == id), It.IsAny<CancellationToken>()))
-            .Returns(new ValueTask<DescribeSupplierReadModel>(readModel));
+            .Setup(sender => sender.Send(It.Is<GetSupplierDetailsQuery>(query => query.SupplierId == id), It.IsAny<CancellationToken>()))
+            .Returns(new ValueTask<SupplierDetailsReadModel>(readModel));
 
-        var result = await _controller.Describe(id, CancellationToken.None);
+        var result = await _controller.GetDetails(id, CancellationToken.None);
 
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
         ok.Value.Should().BeSameAs(readModel);
@@ -60,7 +60,7 @@ public class SuppliersControllerTests
     public async Task Post_SendsConvertedCommand_AndReturnsOk()
     {
         var request = new CreateSupplierRequestModel();
-        var command = new CreateSupplierCommand(null, new List<ContactPersonData>(), new List<PaymentCardData>());
+        var command = new CreateSupplierCommand(null);
         _converter.Setup(converter => converter.ToCreateCommand(request)).Returns(command);
         _sender
             .Setup(sender => sender.Send(command, It.IsAny<CancellationToken>()))
@@ -77,7 +77,7 @@ public class SuppliersControllerTests
     {
         var id = Guid.NewGuid();
         var request = new UpdateSupplierRequestModel();
-        var command = new UpdateSupplierCommand(id, null, new List<ContactPersonData>(), new List<PaymentCardData>());
+        var command = new UpdateSupplierCommand(id, null);
         _converter.Setup(converter => converter.ToUpdateCommand(id, request)).Returns(command);
         _sender
             .Setup(sender => sender.Send(command, It.IsAny<CancellationToken>()))

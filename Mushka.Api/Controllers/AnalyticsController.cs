@@ -7,7 +7,6 @@ using Mushka.Application.Analytics.Queries.GetOrdersCount;
 using Mushka.Application.Analytics.Queries.GetPopularCities;
 using Mushka.Application.Analytics.Queries.GetPopularProducts;
 using Mushka.Application.Analytics.Queries.GetSoldProductsCount;
-using Mushka.Application.Analytics.Queries.GetUnpopularProducts;
 
 namespace Mushka.Api.Controllers;
 
@@ -26,21 +25,21 @@ public class AnalyticsController : ControllerBase
         return Ok(balance);
     }
 
-    [HttpGet("popular-products")]
+    [HttpGet("products/popular")]
     public async Task<IActionResult> GetPopularProducts(CancellationToken cancellationToken)
     {
-        var products = await sender.Send(new GetPopularProductsQuery(), cancellationToken);
+        var products = await sender.Send(new GetPopularProductsQuery(Popularity.Popular), cancellationToken);
         return Ok(products);
     }
 
-    [HttpGet("unpopular-products")]
+    [HttpGet("products/unpopular")]
     public async Task<IActionResult> GetUnpopularProducts(CancellationToken cancellationToken)
     {
-        var products = await sender.Send(new GetUnpopularProductsQuery(), cancellationToken);
+        var products = await sender.Send(new GetPopularProductsQuery(Popularity.Unpopular), cancellationToken);
         return Ok(products);
     }
 
-    [HttpGet("popular-cities")]
+    [HttpGet("cities/popular")]
     public async Task<IActionResult> GetPopularCities(CancellationToken cancellationToken)
     {
         var cities = await sender.Send(new GetPopularCitiesQuery(), cancellationToken);
@@ -54,7 +53,7 @@ public class AnalyticsController : ControllerBase
         return Ok(orders);
     }
 
-    [HttpGet("sold-products")]
+    [HttpGet("products/sold")]
     public async Task<IActionResult> GetSoldProducts(int period, CancellationToken cancellationToken)
     {
         var soldProducts = await sender.Send(new GetSoldProductsCountQuery(period), cancellationToken);
