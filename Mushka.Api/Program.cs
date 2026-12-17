@@ -1,3 +1,4 @@
+using System;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,68 +10,84 @@ using Mushka.Infrastructure.Database.Extensions;
 using Mushka.Infrastructure.Events;
 using Mushka.Infrastructure.Extensions;
 using Newtonsoft.Json.Serialization;
-using NLog.Web;
+using Serilog;
 
 const string CorsPolicyName = "CorsPolicy";
 
-var builder = WebApplication.CreateBuilder(args);
+Log.Logger = new LoggerConfiguration()
+    .WriteTo.Console()
+    .CreateBootstrapLogger();
 
-builder.Host.UseNLog();
+try
+{
+    var builder = WebApplication.CreateBuilder(args);
 
-builder.Services
-    .AddApplication()
-    // TODO: Rename after migration to new database
-    .ConfigureNewInfrastructure(builder.Configuration.GetConnectionString("MushkaDb"))
-    .AddApi();
+    builder.Services.AddSerilog((services, configuration) => configuration
+        .ReadFrom.Configuration(builder.Configuration)
+        .ReadFrom.Services(services));
 
-builder.Services
-    .AddControllers()
-    .AddMvcOptions(options => options.Filters.Add(typeof(ApiExceptionFilterAttribute)))
-    .AddNewtonsoftJson(options =>
+    builder.Services
+        .AddApplication()
+        .ConfigureInfrastructure(builder.Configuration.GetConnectionString("MushkaDb"))
+        .AddApi();
+
+    builder.Services
+        .AddControllers()
+        .AddMvcOptions(options => options.Filters.Add(typeof(ApiExceptionFilterAttribute)))
+        .AddNewtonsoftJson(options =>
+        {
+            options.SerializerSettings.ContractResolver = new CamelCasePropertyNamesContractResolver();
+            options.SerializerSettings.DateFormatString = "yyyy-MM-dd'T'HH:mm:ss'Z'";
+        });
+
+    builder.Services.AddMediator(options =>
     {
-        options.SerializerSettings.ContractResolver = new CamelCasePropertyNamesContractResolver();
-        options.SerializerSettings.DateFormatString = "yyyy-MM-dd'T'HH:mm:ss'Z'";
+        options.ServiceLifetime = ServiceLifetime.Scoped;
+        options.Namespace = "Mushka.Api.Mediator";
+        options.PipelineBehaviors = [typeof(LoggingBehavior<,>)];
     });
 
-builder.Services.AddMediator(options =>
-{
-    options.ServiceLifetime = ServiceLifetime.Scoped;
-    options.Namespace = "Mushka.Api.Mediator";
-    options.PipelineBehaviors = [typeof(LoggingBehavior<,>)];
-});
+    builder.Services.AddCors(options =>
+    {
+        options.AddPolicy(
+            CorsPolicyName,
+            policy => policy.AllowAnyOrigin()
+                .AllowAnyMethod()
+                .AllowAnyHeader());
+    });
 
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy(
-        CorsPolicyName,
-        policy => policy.AllowAnyOrigin()
-            .AllowAnyMethod()
-            .AllowAnyHeader());
-});
+    builder.Services.AddEndpointsApiExplorer();
+    builder.Services.AddSwaggerGen(c => c.CustomSchemaIds(type => type.FullName?.Replace("+", ".")));
 
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(c => c.CustomSchemaIds(type => type.FullName?.Replace("+", ".")));
+    var app = builder.Build();
+    InitializeApplication(app);
 
-var app = builder.Build();
-InitializeApplication(app);
+    if (app.Environment.IsDevelopment())
+    {
+        app.UseDeveloperExceptionPage();
+    }
 
-if (app.Environment.IsDevelopment())
-{
-    app.UseDeveloperExceptionPage();
+    app.UseSwagger();
+    app.UseSwaggerUI(c =>
+    {
+        c.SwaggerEndpoint("/swagger/v1/swagger.json", "Mushka API v1");
+        c.RoutePrefix = string.Empty;
+    });
+
+    app.UseRouting();
+    app.UseCors(CorsPolicyName);
+    app.MapControllers();
+
+    app.Run();
 }
-
-app.UseSwagger();
-app.UseSwaggerUI(c =>
+catch (Exception ex) when (ex is not HostAbortedException)
 {
-    c.SwaggerEndpoint("/swagger/v1/swagger.json", "Mushka API v1");
-    c.RoutePrefix = string.Empty;
-});
-
-app.UseRouting();
-app.UseCors(CorsPolicyName);
-app.MapControllers();
-
-app.Run();
+    Log.Fatal(ex, "Mushka API terminated unexpectedly");
+}
+finally
+{
+    Log.CloseAndFlush();
+}
 
 static void InitializeApplication(WebApplication app)
 {
