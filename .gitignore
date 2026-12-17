@@ -5,6 +5,7 @@
 **/.git/
 **/.vs/
 **/.nuget/
+**/logs/
 
 # files
 Dockerfile*

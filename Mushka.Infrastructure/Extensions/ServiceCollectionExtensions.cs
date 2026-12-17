@@ -8,7 +8,7 @@ namespace Mushka.Infrastructure.Extensions;
 
 public static class ServiceCollectionExtensions
 {
-    public static IServiceCollection ConfigureNewInfrastructure(this IServiceCollection services, string? connectionString)
+    public static IServiceCollection ConfigureInfrastructure(this IServiceCollection services, string? connectionString)
     {
         services.ConfigureDatabase(connectionString);
         services.AddTransient<IGuidProvider, GuidProvider>();
