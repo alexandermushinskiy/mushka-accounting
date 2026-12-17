@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Mushka.Domain.Catalog.Products;
 
 namespace Mushka.Application.Products.Queries.GetProductDetails;
 
@@ -10,10 +11,11 @@ public sealed record ProductDetailsReadModel(
     string Type,
     bool IsSizeRequired,
     bool IsArchival,
+    KnitType? KnitType,
+    int? Height,
     IEnumerable<ProductVariantReadModel> Variants);
 
 public sealed record ProductVariantReadModel(
-    Guid Id,
     string Sku,
     string? SizeName,
     decimal Price,

@@ -65,7 +65,6 @@ public sealed class GetProductsQueryHandler : IQueryHandler<GetProductsQuery, IR
     {
         return new ProductListItemReadModel(
             ProductId: product.Id,
-            VariantId: variant.Id,
             Sku: variant.Sku.Value,
             Name: product.Name,
             Type: product.Type,

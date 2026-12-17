@@ -41,8 +41,8 @@ public class GetProductDetailsQueryHandlerTests
     {
         var product = TestProducts.Create("Socks", ProductType.Socks, new Sku("SK-1"), null, new Money(1));
         var readModel = new ProductDetailsReadModel(
-            product.Id, "Socks", null, "Socks", true, false,
-            new[] { new ProductVariantReadModel(product.Variants.Single().Id, "SK-1", "M", 1m, true, false) });
+            product.Id, "Socks", null, "Socks", true, false, KnitType.Classic, 20,
+            new[] { new ProductVariantReadModel("SK-1", "M", 1m, true, false) });
         _repository
             .Setup(repository => repository.GetByIdAsync(product.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(product);
@@ -50,5 +50,19 @@ public class GetProductDetailsQueryHandlerTests
         var actual = await _handler.Handle(new GetProductDetailsQuery(product.Id), CancellationToken.None);
 
         actual.Should().BeEquivalentTo(readModel);
+    }
+
+    [Fact]
+    public async Task Handle_WhenProductIsAccessory_ReturnsNullKnitTypeAndHeight()
+    {
+        var product = TestProducts.Create("Box", ProductType.Packaging, new Sku("BOX-1"), null, new Money(1));
+        _repository
+            .Setup(repository => repository.GetByIdAsync(product.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(product);
+
+        var actual = await _handler.Handle(new GetProductDetailsQuery(product.Id), CancellationToken.None);
+
+        actual.KnitType.Should().BeNull();
+        actual.Height.Should().BeNull();
     }
 }
