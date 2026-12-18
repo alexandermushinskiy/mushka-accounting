@@ -6,7 +6,11 @@ namespace Mushka.Api.Converters.Products;
 
 public interface IProductRequestConverter
 {
-    CreateProductCommand ToCreateCommand(CreateProductRequestModel request);
+    CreateHosieryProductCommand ToCreateCommand(CreateHosieryProductRequestModel request);
 
-    UpdateProductCommand ToUpdateCommand(Guid id, UpdateProductRequestModel request);
+    UpdateHosieryProductCommand ToUpdateCommand(Guid id, UpdateHosieryProductRequestModel request);
+
+    CreateAccessoryProductCommand ToCreateCommand(CreateAccessoryProductRequestModel request);
+
+    UpdateAccessoryProductCommand ToUpdateCommand(Guid id, UpdateAccessoryProductRequestModel request);
 }

@@ -5,6 +5,7 @@ using FluentAssertions;
 using Moq;
 using Mushka.Application.Abstractions;
 using Mushka.Application.Exceptions;
+using Mushka.Application.Products;
 using Mushka.Application.Products.Commands;
 using Mushka.Domain.Catalog.Products;
 using Mushka.Domain.SharedKernel.Exceptions;
@@ -59,7 +60,9 @@ public class ProductCommandHandlerTests
 
         await _handler.Handle(CreateCommand("sk-1"), CancellationToken.None);
 
-        inserted.Should().NotBeNull();
+        var hosiery = inserted.Should().BeOfType<HosieryProduct>().Subject;
+        hosiery.KnitType.Should().Be(KnitType.Classic);
+        hosiery.Height.Should().Be(20);
         inserted.Name.Should().Be("Socks");
         inserted.Variants.Should().ContainSingle(variant => variant.Sku == new Sku("SK-1"));
         _productRepository.Verify(
@@ -94,6 +97,8 @@ public class ProductCommandHandlerTests
             repository => repository.SkuExistsAsync(new Sku("SK-1"), product.Id, It.IsAny<CancellationToken>()),
             Times.Once);
         product.Name.Should().Be("Socks 2");
+        product.KnitType.Should().Be(KnitType.Terry);
+        product.Height.Should().Be(35);
         product.GetVariant(new Sku("SK-1")).Price.Value.Should().Be(12);
         _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -111,6 +116,81 @@ public class ProductCommandHandlerTests
         exception.Should().BeOfType<BusinessLogicException>();
         product.Name.Should().Be("Socks");
         product.Variants.Should().ContainSingle();
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateAccessory_InsertsAccessoryWithFirstVariantAndSaves()
+    {
+        SetupSkuExists(false);
+        Product inserted = null!;
+        _productRepository
+            .Setup(repository => repository.InsertAsync(It.IsAny<Product>(), It.IsAny<CancellationToken>()))
+            .Callback<Product, CancellationToken>((product, _) => inserted = product)
+            .Returns(Task.CompletedTask);
+
+        await _handler.Handle(new CreateAccessoryProductCommand("Box", null, ProductType.Packaging, "box-1", 7), CancellationToken.None);
+
+        inserted.Should().BeOfType<AccessoryProduct>();
+        inserted.Variants.Should().ContainSingle(variant => variant.Sku == new Sku("BOX-1") && variant.SizeName == null);
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateAccessory_WhenSkuExists_ThrowsBusinessLogicException()
+    {
+        SetupSkuExists(true);
+
+        var exception = await Record.ExceptionAsync(() =>
+            _handler.Handle(new CreateAccessoryProductCommand("Box", null, ProductType.Packaging, "BOX-1", 7), CancellationToken.None).AsTask());
+
+        exception.Should().BeOfType<BusinessLogicException>();
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAccessory_AppliesChangesAndSaves()
+    {
+        var product = NewAccessoryWithVariant("BOX-1");
+        SetupProduct(product.Id, product);
+        SetupSkuExists(false);
+
+        await _handler.Handle(new UpdateAccessoryProductCommand(product.Id, "Big box", "Cardboard", "BOX-1", 9), CancellationToken.None);
+
+        product.Name.Should().Be("Big box");
+        product.Description.Should().Be("Cardboard");
+        product.GetVariant(new Sku("BOX-1")).Price.Value.Should().Be(9);
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateHosiery_OnAccessory_ThrowsProductIsNotHosiery()
+    {
+        var product = NewAccessoryWithVariant("BOX-1");
+        SetupProduct(product.Id, product);
+        SetupSkuExists(false);
+
+        var exception = await Record.ExceptionAsync(() => _handler.Handle(UpdateCommand(product.Id, "BOX-1", 9), CancellationToken.None).AsTask());
+
+        exception.Should().BeOfType<BusinessLogicException>()
+            .Which.Code.Should().Be(ProductErrors.ProductIsNotHosiery.Code);
+        product.Name.Should().Be("Box");
+        _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAccessory_OnHosiery_ThrowsProductIsNotAccessory()
+    {
+        var product = NewProductWithVariant("SK-1");
+        SetupProduct(product.Id, product);
+        SetupSkuExists(false);
+
+        var exception = await Record.ExceptionAsync(() =>
+            _handler.Handle(new UpdateAccessoryProductCommand(product.Id, "Box", null, "SK-1", 9), CancellationToken.None).AsTask());
+
+        exception.Should().BeOfType<BusinessLogicException>()
+            .Which.Code.Should().Be(ProductErrors.ProductIsNotAccessory.Code);
+        product.Name.Should().Be("Socks");
         _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -144,7 +224,7 @@ public class ProductCommandHandlerTests
     public async Task ArchiveVariant_ArchivesOnlyThatVariant_AndSaves()
     {
         var product = NewProductWithVariant("SK-1");
-                product.AddHosieryVariant(Guid.NewGuid(), new Sku("SK-2"), new HosieryVariantDetails(new Size("L")), new Money(5));
+        product.AddVariant(Guid.NewGuid(), new Sku("SK-2"), new HosieryVariantDetails(new Size("L")), new Money(5));
         SetupProduct(product.Id, product);
 
         await _handler.Handle(new ArchiveProductCommand(product.Id, "SK-1"), CancellationToken.None);
@@ -179,8 +259,8 @@ public class ProductCommandHandlerTests
         _unitOfWork.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    private static Product NewProductWithVariant(string sku) =>
-        Product.CreateHosiery(Guid.NewGuid(), "Socks", null, ProductType.Socks, new HosieryDetails(KnitType.Classic, 20), Guid.NewGuid(), new Sku(sku), new HosieryVariantDetails(new Size("M")), new Money(5));
+    private static HosieryProduct NewProductWithVariant(string sku) =>
+        HosieryProduct.Create(Guid.NewGuid(), "Socks", null, ProductType.Socks, KnitType.Classic, 20, Guid.NewGuid(), new Sku(sku), new HosieryVariantDetails(new Size("M")), new Money(5));
 
     private void SetupSkuExists(bool exists) =>
         _productRepository
@@ -192,9 +272,12 @@ public class ProductCommandHandlerTests
             .Setup(repository => repository.GetByIdAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(product);
 
-    private static CreateProductCommand CreateCommand(string sku) =>
-        new CreateProductCommand("Socks", null, ProductType.Socks, sku, 10, "M", KnitType.Classic, 20);
+    private static AccessoryProduct NewAccessoryWithVariant(string sku) =>
+        AccessoryProduct.Create(Guid.NewGuid(), "Box", null, ProductType.Packaging, Guid.NewGuid(), new Sku(sku), new Money(5));
 
-    private static UpdateProductCommand UpdateCommand(Guid id, string sku, decimal price) =>
-        new UpdateProductCommand(id, "Socks 2", null, sku, price, "M", KnitType.Classic, 20);
+    private static CreateHosieryProductCommand CreateCommand(string sku) =>
+        new CreateHosieryProductCommand("Socks", null, ProductType.Socks, KnitType.Classic, 20, sku, "M", 10);
+
+    private static UpdateHosieryProductCommand UpdateCommand(Guid id, string sku, decimal price) =>
+        new UpdateHosieryProductCommand(id, "Socks 2", null, KnitType.Terry, 35, sku, "M", price);
 }

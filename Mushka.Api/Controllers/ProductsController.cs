@@ -61,15 +61,29 @@ public class ProductsController : ControllerBase
         return Ok(sizes);
     }
 
-    [HttpPost]
-    public async Task<IActionResult> Post([FromBody] CreateProductRequestModel request, CancellationToken cancellationToken)
+    [HttpPost("hosiery")]
+    public async Task<IActionResult> PostHosiery([FromBody] CreateHosieryProductRequestModel request, CancellationToken cancellationToken)
     {
         await sender.Send(_productRequestConverter.ToCreateCommand(request), cancellationToken);
         return Ok();
     }
 
-    [HttpPut("{id:guid}")]
-    public async Task<IActionResult> Put(Guid id, [FromBody] UpdateProductRequestModel request, CancellationToken cancellationToken)
+    [HttpPut("hosiery/{id:guid}")]
+    public async Task<IActionResult> PutHosiery(Guid id, [FromBody] UpdateHosieryProductRequestModel request, CancellationToken cancellationToken)
+    {
+        await sender.Send(_productRequestConverter.ToUpdateCommand(id, request), cancellationToken);
+        return Ok();
+    }
+
+    [HttpPost("accessories")]
+    public async Task<IActionResult> PostAccessory([FromBody] CreateAccessoryProductRequestModel request, CancellationToken cancellationToken)
+    {
+        await sender.Send(_productRequestConverter.ToCreateCommand(request), cancellationToken);
+        return Ok();
+    }
+
+    [HttpPut("accessories/{id:guid}")]
+    public async Task<IActionResult> PutAccessory(Guid id, [FromBody] UpdateAccessoryProductRequestModel request, CancellationToken cancellationToken)
     {
         await sender.Send(_productRequestConverter.ToUpdateCommand(id, request), cancellationToken);
         return Ok();

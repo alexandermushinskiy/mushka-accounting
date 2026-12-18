@@ -31,6 +31,11 @@ namespace Mushka.Infrastructure.Database.Migrations
                         .HasMaxLength(-1)
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -49,6 +54,10 @@ namespace Mushka.Infrastructure.Database.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Products", (string)null);
+
+                    b.HasDiscriminator<string>("Kind").HasValue("Product");
+
+                    b.UseTphMappingStrategy();
                 });
 
             modelBuilder.Entity("Mushka.Domain.Finance.Expenses.Expense", b =>
@@ -353,31 +362,32 @@ namespace Mushka.Infrastructure.Database.Migrations
                     b.ToTable("Orders", (string)null);
                 });
 
+            modelBuilder.Entity("Mushka.Domain.Catalog.Products.AccessoryProduct", b =>
+                {
+                    b.HasBaseType("Mushka.Domain.Catalog.Products.Product");
+
+                    b.HasDiscriminator().HasValue("Accessory");
+                });
+
+            modelBuilder.Entity("Mushka.Domain.Catalog.Products.HosieryProduct", b =>
+                {
+                    b.HasBaseType("Mushka.Domain.Catalog.Products.Product");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("int")
+                        .HasColumnName("HeightCm");
+
+                    b.Property<string>("KnitType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)")
+                        .HasColumnName("KnitType");
+
+                    b.HasDiscriminator().HasValue("Hosiery");
+                });
+
             modelBuilder.Entity("Mushka.Domain.Catalog.Products.Product", b =>
                 {
-                    b.OwnsOne("Mushka.Domain.Catalog.Products.HosieryDetails", "Hosiery", b1 =>
-                        {
-                            b1.Property<Guid>("ProductId")
-                                .HasColumnType("uniqueidentifier");
-
-                            b1.Property<int>("Height")
-                                .HasColumnType("int")
-                                .HasColumnName("HeightCm");
-
-                            b1.Property<string>("KnitType")
-                                .IsRequired()
-                                .HasMaxLength(32)
-                                .HasColumnType("nvarchar(32)")
-                                .HasColumnName("KnitType");
-
-                            b1.HasKey("ProductId");
-
-                            b1.ToTable("Products");
-
-                            b1.WithOwner()
-                                .HasForeignKey("ProductId");
-                        });
-
                     b.OwnsMany("Mushka.Domain.Catalog.Products.ProductVariant", "Variants", b1 =>
                         {
                             b1.Property<Guid>("ProductId")
@@ -436,8 +446,6 @@ namespace Mushka.Infrastructure.Database.Migrations
 
                             b1.Navigation("Hosiery");
                         });
-
-                    b.Navigation("Hosiery");
 
                     b.Navigation("Variants");
                 });

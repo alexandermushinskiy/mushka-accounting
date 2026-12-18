@@ -16,10 +16,10 @@ internal static class TestProducts
         Money price)
     {
         return Product.IsHosiery(type)
-            ? Product.CreateHosiery(
-                Guid.NewGuid(), name, null, type, new HosieryDetails(KnitType.Classic, 20),
+            ? HosieryProduct.Create(
+                Guid.NewGuid(), name, null, type, KnitType.Classic, 20,
                 variantId, sku, variantHosiery ?? new HosieryVariantDetails(new Size("M")), price)
-            : Product.CreateAccessory(Guid.NewGuid(), name, null, type, variantId, sku, price);
+            : AccessoryProduct.Create(Guid.NewGuid(), name, null, type, variantId, sku, price);
     }
 
     public static Product Create(string name, ProductType type, Sku sku, HosieryVariantDetails? variantHosiery, Money price) =>

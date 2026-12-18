@@ -3,6 +3,7 @@
 // Вязка
 public enum KnitType
 {
+    None = 0,
     // Классическая
     Classic = 1,
     // Спортивная

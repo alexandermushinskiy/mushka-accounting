@@ -73,11 +73,17 @@ internal sealed class LegacyMapper(OldDb db, Conv conv, Report report)
             var type = MapProductType(category?.Name, first.Name);
             typeLog.Add($"{type,-10} {first.Name}  [{category?.Name}]");
 
-            var product = Raw.Make<Product>(
+            (string Name, object? Value)[] productValues =
+            [
                 ("Id", first.Id),
                 ("Name", first.Name ?? string.Empty),
                 ("Description", null),
-                ("Type", type));
+                ("Type", type)
+            ];
+            // Legacy hosiery has no knit type and height: it gets the "not set" values until it is edited.
+            Product product = Product.IsHosiery(type)
+                ? Raw.Make<HosieryProduct>([.. productValues, ("KnitType", KnitType.None), ("Height", 0)])
+                : Raw.Make<AccessoryProduct>(productValues);
 
             foreach (var legacy in items)
             {
