@@ -12,8 +12,10 @@ using Mushka.Domain.SharedKernel.ValueObjects;
 namespace Mushka.Application.Products.Commands;
 
 public sealed class ProductCommandHandler :
-    ICommandHandler<CreateProductCommand>,
-    ICommandHandler<UpdateProductCommand>,
+    ICommandHandler<CreateHosieryProductCommand>,
+    ICommandHandler<UpdateHosieryProductCommand>,
+    ICommandHandler<CreateAccessoryProductCommand>,
+    ICommandHandler<UpdateAccessoryProductCommand>,
     ICommandHandler<ArchiveProductCommand>,
     ICommandHandler<RestoreProductCommand>
 {
@@ -31,15 +33,23 @@ public sealed class ProductCommandHandler :
         _guidProvider = guidProvider;
     }
 
-    public async ValueTask<Unit> Handle(CreateProductCommand command, CancellationToken cancellationToken)
+    public async ValueTask<Unit> Handle(CreateHosieryProductCommand command, CancellationToken cancellationToken)
     {
         var sku = new Sku(command.Sku);
 
         await EnsureUniqueAsync(sku, exceptProductId: null, cancellationToken);
 
-        var product = Product.IsHosiery(command.Type)
-            ? CreateHosieryProduct(command, sku)
-            : CreateAccessoryProduct(command, sku);
+        var product = HosieryProduct.Create(
+            id: _guidProvider.NewGuid(),
+            name: command.Name,
+            description: command.Description,
+            type: command.Type,
+            knitType: command.KnitType,
+            height: command.Height,
+            variantId: _guidProvider.NewGuid(),
+            sku: sku,
+            variantDetails: CreateVariantDetails(command.Size),
+            recommendedPrice: new Money(command.Price));
 
         await _productRepository.InsertAsync(product, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -47,34 +57,61 @@ public sealed class ProductCommandHandler :
         return Unit.Value;
     }
 
-    public async ValueTask<Unit> Handle(UpdateProductCommand command, CancellationToken cancellationToken)
+    public async ValueTask<Unit> Handle(UpdateHosieryProductCommand command, CancellationToken cancellationToken)
     {
-        var product = await GetProduct(command.Id, cancellationToken);
+        var product = await GetProduct<HosieryProduct>(command.Id, ProductErrors.ProductIsNotHosiery, cancellationToken);
         var sku = new Sku(command.Sku);
-        var price = new Money(command.Price);
 
         await EnsureUniqueAsync(sku, product.Id, cancellationToken);
 
-        if (Product.IsHosiery(product.Type))
-        {
-            product.UpdateHosiery(
-                command.Name,
-                command.Description,
-                sku,
-                price,
-                CreateHosieryDetails(command.KnitType, command.Height),
-                CreateVariantHosiery(command.Size),
-                _guidProvider.NewGuid());
-        }
-        else
-        {
-            product.UpdateAccessory(
-                command.Name,
-                command.Description,
-                sku,
-                price,
-                _guidProvider.NewGuid());
-        }
+        product.Update(
+            command.Name,
+            command.Description,
+            sku,
+            new Money(command.Price),
+            command.KnitType,
+            command.Height,
+            CreateVariantDetails(command.Size),
+            _guidProvider.NewGuid());
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return Unit.Value;
+    }
+
+    public async ValueTask<Unit> Handle(CreateAccessoryProductCommand command, CancellationToken cancellationToken)
+    {
+        var sku = new Sku(command.Sku);
+
+        await EnsureUniqueAsync(sku, exceptProductId: null, cancellationToken);
+
+        var product = AccessoryProduct.Create(
+            id: _guidProvider.NewGuid(),
+            name: command.Name,
+            description: command.Description,
+            type: command.Type,
+            variantId: _guidProvider.NewGuid(),
+            sku: sku,
+            recommendedPrice: new Money(command.Price));
+
+        await _productRepository.InsertAsync(product, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return Unit.Value;
+    }
+
+    public async ValueTask<Unit> Handle(UpdateAccessoryProductCommand command, CancellationToken cancellationToken)
+    {
+        var product = await GetProduct<AccessoryProduct>(command.Id, ProductErrors.ProductIsNotAccessory, cancellationToken);
+        var sku = new Sku(command.Sku);
+
+        await EnsureUniqueAsync(sku, product.Id, cancellationToken);
+
+        product.Update(
+            command.Name,
+            command.Description,
+            sku,
+            new Money(command.Price),
+            _guidProvider.NewGuid());
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Unit.Value;
@@ -100,41 +137,12 @@ public sealed class ProductCommandHandler :
         return Unit.Value;
     }
 
-    private Product CreateHosieryProduct(CreateProductCommand command, Sku sku) =>
-        Product.CreateHosiery(
-            id: _guidProvider.NewGuid(),
-            name: command.Name,
-            description: command.Description,
-            type: command.Type,
-            hosiery: CreateHosieryDetails(command.KnitType, command.Height),
-            variantId: _guidProvider.NewGuid(),
-            sku: sku,
-            variantHosiery: CreateVariantHosiery(command.Size),
-            recommendedPrice: new Money(command.Price));
-
-    private Product CreateAccessoryProduct(CreateProductCommand command, Sku sku) =>
-        Product.CreateAccessory(
-            id: _guidProvider.NewGuid(),
-            name: command.Name,
-            description: command.Description,
-            type: command.Type,
-            variantId: _guidProvider.NewGuid(),
-            sku: sku,
-            recommendedPrice: new Money(command.Price));
-
-    private static HosieryVariantDetails CreateVariantHosiery(string? size)
+    private static HosieryVariantDetails CreateVariantDetails(string? size)
     {
         ApplicationValidationException.ThrowIfNullOrWhiteSpace(size);
         return new HosieryVariantDetails(new Size(size));
     }
 
-    private static HosieryDetails CreateHosieryDetails(KnitType? knitType, int? height)
-    {
-        ApplicationValidationException.ThrowIfNull(knitType);
-        ApplicationValidationException.ThrowIfNull(height);
-
-        return new HosieryDetails(knitType.Value, height.Value);
-    }
     private async Task<Product> GetProduct(Guid productId, CancellationToken cancellationToken)
     {
         var product = await _productRepository.GetByIdAsync(productId, cancellationToken);
@@ -143,7 +151,15 @@ public sealed class ProductCommandHandler :
         return product!;
     }
 
-    public async Task EnsureUniqueAsync(Sku sku, Guid? exceptProductId, CancellationToken cancellationToken = default)
+    private async Task<TProduct> GetProduct<TProduct>(Guid productId, Error wrongKindError, CancellationToken cancellationToken)
+        where TProduct : Product
+    {
+        var product = await GetProduct(productId, cancellationToken);
+
+        return product as TProduct ?? throw new BusinessLogicException(wrongKindError);
+    }
+
+    private async Task EnsureUniqueAsync(Sku sku, Guid? exceptProductId, CancellationToken cancellationToken = default)
     {
         if (await _productRepository.SkuExistsAsync(sku, exceptProductId, cancellationToken))
         {

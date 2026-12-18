@@ -25,17 +25,21 @@ public sealed class GetProductDetailsQueryHandler : IQueryHandler<GetProductDeta
         return readModel;
     }
 
-    private ProductDetailsReadModel ToReadModel(Product product) =>
-        new ProductDetailsReadModel(
+    private static ProductDetailsReadModel ToReadModel(Product product)
+    {
+        var hosiery = product as HosieryProduct;
+
+        return new ProductDetailsReadModel(
             product.Id,
             product.Name,
             product.Description,
             product.Type.ToString(),
-            Product.IsHosiery(product.Type),
+            product is HosieryProduct,
             product.IsArchived,
-            product.Hosiery?.KnitType,
-            product.Hosiery?.Height,
+            hosiery?.KnitType,
+            hosiery?.Height,
             product.Variants.Select(ToVariant).ToList());
+    }
 
     private static ProductVariantReadModel ToVariant(ProductVariant variant) =>
         new ProductVariantReadModel(

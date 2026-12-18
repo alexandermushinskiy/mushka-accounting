@@ -3,7 +3,8 @@ using Mushka.Domain.Catalog.Products;
 
 namespace Mushka.Api.ClientModels.Product;
 
-public class UpdateProductRequestModel
+/// <summary>Packaging or Auxiliary.</summary>
+public class CreateAccessoryProductRequestModel
 {
     [Required]
     public string Name { get; set; }
@@ -11,15 +12,10 @@ public class UpdateProductRequestModel
     public string Description { get; set; }
 
     [Required]
+    public ProductType Type { get; set; }
+
+    [Required]
     public string Sku { get; set; }
 
     public decimal Price { get; set; }
-
-    public string Size { get; set; }
-
-    /// <summary>Hosiery only (Socks, KneeHighs, Stockings).</summary>
-    public KnitType? KnitType { get; set; }
-
-    /// <summary>Hosiery only, in centimeters.</summary>
-    public int? Height { get; set; }
 }

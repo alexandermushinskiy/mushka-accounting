@@ -23,24 +23,24 @@ public class ProductTests
         Product.IsHosiery(type).Should().Be(expected);
     }
 
-    // ---- CreateHosiery ----
+    // ---- HosieryProduct.Create ----
 
     [Fact]
-    public void CreateHosiery_WithValidData_CreatesProductWithOneActiveVariant()
+    public void Hosiery_Create_WithValidData_CreatesProductWithOneActiveVariant()
     {
         var id = Guid.NewGuid();
         var variantId = Guid.NewGuid();
 
-        var product = Product.CreateHosiery(
-            id, "  Classic socks  ", "Cotton", ProductType.KneeHighs, DefaultHosiery,
+        var product = HosieryProduct.Create(
+            id, "  Classic socks  ", "Cotton", ProductType.KneeHighs, DefaultKnitType, DefaultHeight,
             variantId, SkuOf("sock-m"), SizeOf("m"), Uah(120m));
 
         product.Id.Should().Be(id);
         product.Name.Should().Be("Classic socks");
         product.Description.Should().Be("Cotton");
         product.Type.Should().Be(ProductType.KneeHighs);
-        product.Hosiery.Should().Be(DefaultHosiery);
-        product.IsAccessory.Should().BeFalse();
+        product.KnitType.Should().Be(DefaultKnitType);
+        product.Height.Should().Be(DefaultHeight);
         product.IsArchived.Should().BeFalse();
 
         var variant = product.Variants.Should().ContainSingle().Subject;
@@ -52,9 +52,9 @@ public class ProductTests
     }
 
     [Fact]
-    public void CreateAccessory_TrimsNameAndDescription()
+    public void Accessory_Create_TrimsNameAndDescription()
     {
-        var product = Product.CreateAccessory(
+        var product = AccessoryProduct.Create(
             Guid.NewGuid(), " Gift box ", "  Cardboard ", ProductType.Packaging, Guid.NewGuid(), SkuOf("BOX-9"), Uah(20m));
 
         product.Name.Should().Be("Gift box");
@@ -62,7 +62,7 @@ public class ProductTests
     }
 
     [Fact]
-    public void CreateHosiery_RaisesProductVariantAdded()
+    public void Hosiery_Create_RaisesProductVariantAdded()
     {
         var product = Hosiery(sku: "SOCK-M");
 
@@ -74,7 +74,7 @@ public class ProductTests
     [Theory]
     [InlineData(ProductType.Packaging)]
     [InlineData(ProductType.Auxiliary)]
-    public void CreateHosiery_WithAccessoryType_ThrowsValidation(ProductType type)
+    public void Hosiery_Create_WithAccessoryType_ThrowsValidation(ProductType type)
     {
         Action act = () => Hosiery(type: type);
 
@@ -85,44 +85,46 @@ public class ProductTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void CreateHosiery_WithBlankName_ThrowsValidation(string? name)
+    public void Hosiery_Create_WithBlankName_ThrowsValidation(string? name)
     {
         Action act = () => Hosiery(name: name!);
 
         act.ShouldThrowValidation();
     }
 
-    [Fact]
-    public void CreateHosiery_WithoutHosieryDetails_ThrowsValidation()
+    [Theory]
+    [InlineData(KnitType.None, 20)]
+    [InlineData((KnitType)99, 20)]
+    [InlineData(KnitType.Classic, 0)]
+    [InlineData(KnitType.Classic, -5)]
+    public void Hosiery_Create_WithoutKnitTypeOrHeight_ThrowsValidation(KnitType knitType, int height)
     {
-        Action act = () => Product.CreateHosiery(
-            Guid.NewGuid(), "Socks", null, ProductType.Socks, null!,
+        Action act = () => HosieryProduct.Create(
+            Guid.NewGuid(), "Socks", null, ProductType.Socks, knitType, height,
             Guid.NewGuid(), SkuOf("S-1"), SizeOf("M"), Uah(10m));
 
         act.ShouldThrowValidation();
     }
 
     [Fact]
-    public void CreateHosiery_WithoutVariantDetails_ThrowsValidation()
+    public void Hosiery_Create_WithoutVariantDetails_ThrowsValidation()
     {
-        Action act = () => Product.CreateHosiery(
-            Guid.NewGuid(), "Socks", null, ProductType.Socks, DefaultHosiery,
+        Action act = () => HosieryProduct.Create(
+            Guid.NewGuid(), "Socks", null, ProductType.Socks, DefaultKnitType, DefaultHeight,
             Guid.NewGuid(), SkuOf("S-1"), null!, Uah(10m));
 
         act.ShouldThrowValidation();
     }
 
-    // ---- CreateAccessory ----
+    // ---- AccessoryProduct.Create ----
 
     [Fact]
-    public void CreateAccessory_WithValidData_CreatesProductWithoutHosieryDetails()
+    public void Accessory_Create_WithValidData_CreatesProductWithoutSize()
     {
         var product = Accessory(sku: "box-1", price: 15m, type: ProductType.Auxiliary, name: " Gift box ");
 
         product.Name.Should().Be("Gift box");
         product.Type.Should().Be(ProductType.Auxiliary);
-        product.Hosiery.Should().BeNull();
-        product.IsAccessory.Should().BeTrue();
 
         var variant = product.Variants.Should().ContainSingle().Subject;
         variant.Sku.Value.Should().Be("BOX-1");
@@ -137,7 +139,7 @@ public class ProductTests
     [InlineData(ProductType.Socks)]
     [InlineData(ProductType.KneeHighs)]
     [InlineData(ProductType.Stockings)]
-    public void CreateAccessory_WithHosieryType_ThrowsValidation(ProductType type)
+    public void Accessory_Create_WithHosieryType_ThrowsValidation(ProductType type)
     {
         Action act = () => Accessory(type: type);
 
@@ -147,23 +149,23 @@ public class ProductTests
     [Theory]
     [InlineData(null)]
     [InlineData(" ")]
-    public void CreateAccessory_WithBlankName_ThrowsValidation(string? name)
+    public void Accessory_Create_WithBlankName_ThrowsValidation(string? name)
     {
         Action act = () => Accessory(name: name!);
 
         act.ShouldThrowValidation();
     }
 
-    // ---- AddHosieryVariant / AddAccessoryVariant ----
+    // ---- AddVariant ----
 
     [Fact]
-    public void AddHosieryVariant_WithNewSkuAndSize_AddsActiveVariant_AndRaisesEvent()
+    public void Hosiery_AddVariant_WithNewSkuAndSize_AddsActiveVariant_AndRaisesEvent()
     {
         var product = Hosiery(sku: "SOCK-M", size: "M");
         product.ClearDomainEvents();
         var variantId = Guid.NewGuid();
 
-        var variant = product.AddHosieryVariant(variantId, SkuOf("SOCK-L"), SizeOf("L"), Uah(130m));
+        var variant = product.AddVariant(variantId, SkuOf("SOCK-L"), SizeOf("L"), Uah(130m));
 
         variant.Id.Should().Be(variantId);
         variant.Status.Should().Be(VariantStatus.Active);
@@ -173,113 +175,93 @@ public class ProductTests
     }
 
     [Fact]
-    public void AddHosieryVariant_WithExistingSku_ThrowsBusinessRule()
+    public void Hosiery_AddVariant_WithExistingSku_ThrowsBusinessRule()
     {
         var product = Hosiery(sku: "SOCK-M", size: "M");
 
-        Action act = () => product.AddHosieryVariant(Guid.NewGuid(), SkuOf(" sock-m "), SizeOf("L"), Uah(1m));
+        Action act = () => product.AddVariant(Guid.NewGuid(), SkuOf(" sock-m "), SizeOf("L"), Uah(1m));
 
         act.ShouldThrowBusinessRule();
         product.Variants.Should().ContainSingle();
     }
 
     [Fact]
-    public void AddHosieryVariant_WithSkuOfArchivedVariant_ThrowsBusinessRule()
+    public void Hosiery_AddVariant_WithSkuOfArchivedVariant_ThrowsBusinessRule()
     {
         var product = Hosiery(sku: "SOCK-M", size: "M");
         product.Archive(SkuOf("SOCK-M"));
 
-        Action act = () => product.AddHosieryVariant(Guid.NewGuid(), SkuOf("SOCK-M"), SizeOf("M"), Uah(1m));
+        Action act = () => product.AddVariant(Guid.NewGuid(), SkuOf("SOCK-M"), SizeOf("M"), Uah(1m));
 
         act.ShouldThrowBusinessRule();
     }
 
     [Fact]
-    public void AddHosieryVariant_WithSizeOfActiveVariant_ThrowsBusinessRule()
+    public void Hosiery_AddVariant_WithSizeOfActiveVariant_ThrowsBusinessRule()
     {
         var product = Hosiery(sku: "SOCK-M", size: "M");
 
-        Action act = () => product.AddHosieryVariant(Guid.NewGuid(), SkuOf("SOCK-M2"), SizeOf("m"), Uah(1m));
+        Action act = () => product.AddVariant(Guid.NewGuid(), SkuOf("SOCK-M2"), SizeOf("m"), Uah(1m));
 
         act.ShouldThrowBusinessRule();
     }
 
     [Fact]
-    public void AddHosieryVariant_WithSizeOfArchivedVariant_Succeeds()
+    public void Hosiery_AddVariant_WithSizeOfArchivedVariant_Succeeds()
     {
         var product = Hosiery(sku: "SOCK-M", size: "M");
         product.Archive(SkuOf("SOCK-M"));
 
-        product.AddHosieryVariant(Guid.NewGuid(), SkuOf("SOCK-M2"), SizeOf("M"), Uah(1m));
+        product.AddVariant(Guid.NewGuid(), SkuOf("SOCK-M2"), SizeOf("M"), Uah(1m));
 
         product.Variants.Should().HaveCount(2);
         product.IsArchived.Should().BeFalse();
     }
 
     [Fact]
-    public void AddHosieryVariant_OnAccessory_ThrowsValidation()
-    {
-        var product = Accessory();
-
-        Action act = () => product.AddHosieryVariant(Guid.NewGuid(), SkuOf("X"), SizeOf("M"), Uah(1m));
-
-        act.ShouldThrowValidation();
-    }
-
-    [Fact]
-    public void AddHosieryVariant_WithoutDetails_ThrowsValidation()
+    public void Hosiery_AddVariant_WithoutDetails_ThrowsValidation()
     {
         var product = Hosiery();
 
-        Action act = () => product.AddHosieryVariant(Guid.NewGuid(), SkuOf("X"), null!, Uah(1m));
+        Action act = () => product.AddVariant(Guid.NewGuid(), SkuOf("X"), null!, Uah(1m));
 
         act.ShouldThrowValidation();
     }
 
     [Fact]
-    public void AddAccessoryVariant_WithNewSku_AddsVariant()
+    public void Accessory_AddVariant_WithNewSku_AddsVariant()
     {
         var product = Accessory(sku: "BOX-1");
 
-        product.AddAccessoryVariant(Guid.NewGuid(), SkuOf("BOX-2"), Uah(30m));
+        product.AddVariant(Guid.NewGuid(), SkuOf("BOX-2"), Uah(30m));
 
         product.Variants.Select(v => v.Sku.Value).Should().BeEquivalentTo("BOX-1", "BOX-2");
     }
 
     [Fact]
-    public void AddAccessoryVariant_WithExistingSku_ThrowsBusinessRule()
+    public void Accessory_AddVariant_WithExistingSku_ThrowsBusinessRule()
     {
         var product = Accessory(sku: "BOX-1");
 
-        Action act = () => product.AddAccessoryVariant(Guid.NewGuid(), SkuOf("box-1"), Uah(30m));
+        Action act = () => product.AddVariant(Guid.NewGuid(), SkuOf("box-1"), Uah(30m));
 
         act.ShouldThrowBusinessRule();
     }
 
-    [Fact]
-    public void AddAccessoryVariant_OnHosiery_ThrowsValidation()
-    {
-        var product = Hosiery();
-
-        Action act = () => product.AddAccessoryVariant(Guid.NewGuid(), SkuOf("BOX-1"), Uah(30m));
-
-        act.ShouldThrowValidation();
-    }
-
-    // ---- UpdateHosiery ----
+    // ---- HosieryProduct.Update ----
 
     [Fact]
-    public void UpdateHosiery_ForExistingSku_UpdatesDetailsAndPrice_AndRaisesVariantUpdated()
+    public void Hosiery_Update_ForExistingSku_UpdatesDetailsAndPrice_AndRaisesVariantUpdated()
     {
         var product = Hosiery(sku: "SOCK-M", size: "M", price: 100m);
         product.ClearDomainEvents();
-        var newHosiery = new HosieryDetails(KnitType.Terry, 35);
 
-        product.UpdateHosiery(" Warm socks ", "  Wool ", SkuOf("SOCK-M"), Uah(150m), newHosiery, SizeOf("M"), Guid.NewGuid());
+        product.Update(" Warm socks ", "  Wool ", SkuOf("SOCK-M"), Uah(150m), KnitType.Terry, 35, SizeOf("M"), Guid.NewGuid());
 
         product.Name.Should().Be("Warm socks");
         product.Description.Should().Be("Wool");
-        product.Hosiery.Should().Be(newHosiery);
+        product.KnitType.Should().Be(KnitType.Terry);
+        product.Height.Should().Be(35);
         product.Variants.Should().ContainSingle().Which.Price.Value.Should().Be(150m);
         var updated = product.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<ProductVariantUpdated>().Subject;
         updated.ProductId.Should().Be(product.Id);
@@ -287,13 +269,13 @@ public class ProductTests
     }
 
     [Fact]
-    public void UpdateHosiery_ForNewSku_AddsVariant_AndRaisesVariantAdded()
+    public void Hosiery_Update_ForNewSku_AddsVariant_AndRaisesVariantAdded()
     {
         var product = Hosiery(sku: "SOCK-M", size: "M");
         product.ClearDomainEvents();
         var newVariantId = Guid.NewGuid();
 
-        product.UpdateHosiery("Socks", null, SkuOf("SOCK-L"), Uah(110m), DefaultHosiery, SizeOf("L"), newVariantId);
+        product.Update("Socks", null, SkuOf("SOCK-L"), Uah(110m), DefaultKnitType, DefaultHeight, SizeOf("L"), newVariantId);
 
         product.Variants.Should().HaveCount(2);
         var added = product.GetVariant(SkuOf("SOCK-L"));
@@ -303,52 +285,52 @@ public class ProductTests
     }
 
     [Fact]
-    public void UpdateHosiery_ChangingSizeOfExistingSku_ThrowsBusinessRule()
+    public void Hosiery_Update_ChangingSizeOfExistingSku_ThrowsBusinessRule()
     {
         var product = Hosiery(sku: "SOCK-M", size: "M");
 
-        Action act = () => product.UpdateHosiery("Socks", null, SkuOf("SOCK-M"), Uah(1m), DefaultHosiery, SizeOf("L"), Guid.NewGuid());
+        Action act = () => product.Update("Socks", null, SkuOf("SOCK-M"), Uah(1m), DefaultKnitType, DefaultHeight, SizeOf("L"), Guid.NewGuid());
 
         act.ShouldThrowBusinessRule();
         product.GetVariant(SkuOf("SOCK-M")).SizeName.Should().Be("M");
     }
 
     /// <summary>
-    /// Suspected domain bug: UpdateHosiery applies the name, description and hosiery details before it
+    /// Regression: Update used to apply the name, description and hosiery details before it
     /// rejects a size change of an existing SKU, so a failed call leaves the product half-updated.
     /// </summary>
     [Fact]
-    public void UpdateHosiery_WhenRejected_LeavesProductUnchanged()
+    public void Hosiery_Update_WhenRejected_LeavesProductUnchanged()
     {
         var product = Hosiery(sku: "SOCK-M", size: "M", name: "Classic socks");
-        var originalHosiery = product.Hosiery;
 
-        Action act = () => product.UpdateHosiery(
-            "Renamed", "Changed", SkuOf("SOCK-M"), Uah(1m), new HosieryDetails(KnitType.Terry, 99), SizeOf("L"), Guid.NewGuid());
+        Action act = () => product.Update(
+            "Renamed", "Changed", SkuOf("SOCK-M"), Uah(1m), KnitType.Terry, 99, SizeOf("L"), Guid.NewGuid());
 
         act.ShouldThrowBusinessRule();
         product.Name.Should().Be("Classic socks");
         product.Description.Should().Be("Cotton");
-        product.Hosiery.Should().Be(originalHosiery);
+        product.KnitType.Should().Be(DefaultKnitType);
+        product.Height.Should().Be(DefaultHeight);
     }
 
     [Fact]
-    public void UpdateHosiery_NewSkuWithSizeOfAnotherActiveVariant_ThrowsBusinessRule()
+    public void Hosiery_Update_NewSkuWithSizeOfAnotherActiveVariant_ThrowsBusinessRule()
     {
         var product = Hosiery(sku: "SOCK-M", size: "M");
 
-        Action act = () => product.UpdateHosiery("Socks", null, SkuOf("SOCK-M2"), Uah(1m), DefaultHosiery, SizeOf("M"), Guid.NewGuid());
+        Action act = () => product.Update("Socks", null, SkuOf("SOCK-M2"), Uah(1m), DefaultKnitType, DefaultHeight, SizeOf("M"), Guid.NewGuid());
 
         act.ShouldThrowBusinessRule();
         product.Variants.Should().ContainSingle();
     }
 
     [Fact]
-    public void UpdateHosiery_ExistingSkuKeepingItsSize_DoesNotConflictWithItself()
+    public void Hosiery_Update_ExistingSkuKeepingItsSize_DoesNotConflictWithItself()
     {
         var product = Hosiery(sku: "SOCK-M", size: "M");
 
-        Action act = () => product.UpdateHosiery("Socks", null, SkuOf("SOCK-M"), Uah(1m), DefaultHosiery, SizeOf("M"), Guid.NewGuid());
+        Action act = () => product.Update("Socks", null, SkuOf("SOCK-M"), Uah(1m), DefaultKnitType, DefaultHeight, SizeOf("M"), Guid.NewGuid());
 
         act.Should().NotThrow();
     }
@@ -357,54 +339,48 @@ public class ProductTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("  ")]
-    public void UpdateHosiery_WithBlankName_ThrowsValidation(string? name)
+    public void Hosiery_Update_WithBlankName_ThrowsValidation(string? name)
     {
         var product = Hosiery();
 
-        Action act = () => product.UpdateHosiery(name!, null, SkuOf("SOCK-M"), Uah(1m), DefaultHosiery, SizeOf("M"), Guid.NewGuid());
+        Action act = () => product.Update(name!, null, SkuOf("SOCK-M"), Uah(1m), DefaultKnitType, DefaultHeight, SizeOf("M"), Guid.NewGuid());
 
         act.ShouldThrowValidation();
     }
 
-    [Fact]
-    public void UpdateHosiery_WithoutHosieryDetails_ThrowsValidation()
+    [Theory]
+    [InlineData(KnitType.None, 20)]
+    [InlineData(KnitType.Classic, 0)]
+    public void Hosiery_Update_WithoutKnitTypeOrHeight_ThrowsValidation(KnitType knitType, int height)
     {
         var product = Hosiery();
 
-        Action act = () => product.UpdateHosiery("Socks", null, SkuOf("SOCK-M"), Uah(1m), null!, SizeOf("M"), Guid.NewGuid());
+        Action act = () => product.Update("Socks", null, SkuOf("SOCK-M"), Uah(1m), knitType, height, SizeOf("M"), Guid.NewGuid());
 
         act.ShouldThrowValidation();
+        product.KnitType.Should().Be(DefaultKnitType);
+        product.Height.Should().Be(DefaultHeight);
     }
 
     [Fact]
-    public void UpdateHosiery_WithoutVariantDetails_ThrowsValidation()
+    public void Hosiery_Update_WithoutVariantDetails_ThrowsValidation()
     {
         var product = Hosiery();
 
-        Action act = () => product.UpdateHosiery("Socks", null, SkuOf("SOCK-M"), Uah(1m), DefaultHosiery, null!, Guid.NewGuid());
+        Action act = () => product.Update("Socks", null, SkuOf("SOCK-M"), Uah(1m), DefaultKnitType, DefaultHeight, null!, Guid.NewGuid());
 
         act.ShouldThrowValidation();
     }
 
-    [Fact]
-    public void UpdateHosiery_OnAccessory_ThrowsValidation()
-    {
-        var product = Accessory();
-
-        Action act = () => product.UpdateHosiery("Box", null, SkuOf("BOX-1"), Uah(1m), DefaultHosiery, SizeOf("M"), Guid.NewGuid());
-
-        act.ShouldThrowValidation();
-    }
-
-    // ---- UpdateAccessory ----
+    // ---- AccessoryProduct.Update ----
 
     [Fact]
-    public void UpdateAccessory_ForExistingSku_UpdatesDetailsAndPrice_AndRaisesVariantUpdated()
+    public void Accessory_Update_ForExistingSku_UpdatesDetailsAndPrice_AndRaisesVariantUpdated()
     {
         var product = Accessory(sku: "BOX-1", price: 20m);
         product.ClearDomainEvents();
 
-        product.UpdateAccessory(" Big box ", "Cardboard", SkuOf("BOX-1"), Uah(25m), Guid.NewGuid());
+        product.Update(" Big box ", "Cardboard", SkuOf("BOX-1"), Uah(25m), Guid.NewGuid());
 
         product.Name.Should().Be("Big box");
         product.Description.Should().Be("Cardboard");
@@ -413,35 +389,25 @@ public class ProductTests
     }
 
     [Fact]
-    public void UpdateAccessory_ForNewSku_AddsVariant()
+    public void Accessory_Update_ForNewSku_AddsVariant()
     {
         var product = Accessory(sku: "BOX-1");
         product.ClearDomainEvents();
 
-        product.UpdateAccessory("Box", null, SkuOf("BOX-2"), Uah(25m), Guid.NewGuid());
+        product.Update("Box", null, SkuOf("BOX-2"), Uah(25m), Guid.NewGuid());
 
         product.Variants.Should().HaveCount(2);
         product.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<ProductVariantAdded>();
     }
 
-    [Fact]
-    public void UpdateAccessory_OnHosiery_ThrowsValidation()
-    {
-        var product = Hosiery();
-
-        Action act = () => product.UpdateAccessory("Socks", null, SkuOf("SOCK-M"), Uah(1m), Guid.NewGuid());
-
-        act.ShouldThrowValidation();
-    }
-
     [Theory]
     [InlineData(null)]
     [InlineData(" ")]
-    public void UpdateAccessory_WithBlankName_ThrowsValidation(string? name)
+    public void Accessory_Update_WithBlankName_ThrowsValidation(string? name)
     {
         var product = Accessory();
 
-        Action act = () => product.UpdateAccessory(name!, null, SkuOf("BOX-1"), Uah(1m), Guid.NewGuid());
+        Action act = () => product.Update(name!, null, SkuOf("BOX-1"), Uah(1m), Guid.NewGuid());
 
         act.ShouldThrowValidation();
     }
@@ -452,7 +418,7 @@ public class ProductTests
     public void Archive_ArchivesVariant_AndProductIsArchivedWhenAllVariantsAre()
     {
         var product = Hosiery(sku: "SOCK-M", size: "M");
-        product.AddHosieryVariant(Guid.NewGuid(), SkuOf("SOCK-L"), SizeOf("L"), Uah(1m));
+        product.AddVariant(Guid.NewGuid(), SkuOf("SOCK-L"), SizeOf("L"), Uah(1m));
 
         product.Archive(SkuOf("SOCK-M"));
 
@@ -524,7 +490,7 @@ public class ProductTests
     {
         var product = Hosiery(sku: "SOCK-M", size: "M");
         product.Archive(SkuOf("SOCK-M"));
-        product.AddHosieryVariant(Guid.NewGuid(), SkuOf("SOCK-M2"), SizeOf("M"), Uah(1m));
+        product.AddVariant(Guid.NewGuid(), SkuOf("SOCK-M2"), SizeOf("M"), Uah(1m));
 
         Action act = () => product.Restore(SkuOf("SOCK-M"));
 

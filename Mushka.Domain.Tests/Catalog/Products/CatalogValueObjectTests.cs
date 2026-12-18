@@ -68,43 +68,6 @@ public class CatalogValueObjectTests
     }
 
     [Fact]
-    public void HosieryDetails_WithValidValues_StoresThem()
-    {
-        var details = new HosieryDetails(KnitType.Terry, 1);
-
-        details.KnitType.Should().Be(KnitType.Terry);
-        details.Height.Should().Be(1);
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-5)]
-    public void HosieryDetails_WithNonPositiveHeight_ThrowsValidation(int height)
-    {
-        Action act = () => new HosieryDetails(KnitType.Classic, height);
-
-        act.ShouldThrowValidation();
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(99)]
-    public void HosieryDetails_WithUnknownKnitType_ThrowsValidation(int knitType)
-    {
-        Action act = () => new HosieryDetails((KnitType)knitType, 10);
-
-        act.ShouldThrowValidation();
-    }
-
-    [Fact]
-    public void HosieryDetails_Equality_IsByKnitTypeAndHeight()
-    {
-        new HosieryDetails(KnitType.Sport, 20).Should().Be(new HosieryDetails(KnitType.Sport, 20));
-        new HosieryDetails(KnitType.Sport, 20).Should().NotBe(new HosieryDetails(KnitType.Sport, 21));
-        new HosieryDetails(KnitType.Sport, 20).Should().NotBe(new HosieryDetails(KnitType.Ribbed, 20));
-    }
-
-    [Fact]
     public void HosieryVariantDetails_WithNullSize_ThrowsValidation()
     {
         Action act = () => new HosieryVariantDetails(null!);

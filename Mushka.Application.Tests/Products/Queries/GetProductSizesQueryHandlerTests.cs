@@ -28,7 +28,7 @@ public class GetProductSizesQueryHandlerTests
     {
         var now = DateTime.UtcNow;
         var socks = TestProducts.Create("Socks", ProductType.Socks, Guid.NewGuid(), new Sku("S-L"), new HosieryVariantDetails(new Size("L")), new Money(1));
-        socks.AddHosieryVariant(Guid.NewGuid(), new Sku("S-M"), new HosieryVariantDetails(new Size("M")), new Money(1));
+        ((HosieryProduct)socks).AddVariant(Guid.NewGuid(), new Sku("S-M"), new HosieryVariantDetails(new Size("M")), new Money(1));
         var tights = TestProducts.Create("Tights", ProductType.Stockings, Guid.NewGuid(), new Sku("T-M"), new HosieryVariantDetails(new Size("M")), new Money(1));
         var box = TestProducts.Create("Box", ProductType.Packaging, Guid.NewGuid(), new Sku("B-1"), null, new Money(1));
 

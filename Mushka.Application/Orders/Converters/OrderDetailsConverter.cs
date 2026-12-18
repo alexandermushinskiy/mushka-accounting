@@ -18,7 +18,7 @@ public sealed class OrderDetailsConverter : IOrderDetailsConverter
         // Accessories (postcards, packaging, etc.) go first.
         var lines = order.Lines
             .Select(line => (Line: line, Catalog: variants.TryGetValue(line.Sku, out var found) ? found : ((Product Product, ProductVariant Variant)?)null))
-            .OrderByDescending(item => item.Catalog?.Product.IsAccessory ?? false)
+            .OrderByDescending(item => item.Catalog?.Product is AccessoryProduct)
             .Select(item => ToLine(item.Line, item.Catalog?.Product, item.Catalog?.Variant))
             .ToList();
 
